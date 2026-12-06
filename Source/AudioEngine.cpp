@@ -451,6 +451,72 @@ bool AudioEngine::restoreRackState(const juce::XmlElement& xml)
     return true;
 }
 
+AudioEngine::ApplyResult AudioEngine::applyRackState(const juce::XmlElement& xml)
+{
+    if (! xml.hasTagName(rackTag))
+        return ApplyResult::failed;
+
+    // Совпадает ли состав цепочки: те же типы в том же порядке на каждой дорожке
+    std::vector<std::pair<EffectBase*, const juce::XmlElement*>> targets;
+    int mainIndex = 0, parallelIndex = 0;
+    bool sameChain = true;
+
+    for (auto* child : xml.getChildWithTagNameIterator(effectTag))
+    {
+        const auto typeId = child->getStringAttribute(typeAttr);
+        const bool parallel = child->getStringAttribute(laneAttr) == "parallel"
+                           || EffectRegistry::isParallelOnly(typeId);
+
+        auto* effect = parallel ? getEffect(parallelIndex++, Lane::parallel)
+                                : getEffect(mainIndex++, Lane::main);
+
+        if (effect == nullptr || effect->getTypeId() != typeId)
+        {
+            sameChain = false;
+            break;
+        }
+
+        targets.emplace_back(effect, child->getFirstChildElement());
+    }
+
+    sameChain = sameChain && mainIndex == getNumEffects(Lane::main)
+                          && parallelIndex == getNumEffects(Lane::parallel);
+
+    if (! sameChain)
+        return restoreRackState(xml) ? ApplyResult::rebuilt : ApplyResult::failed;
+
+    // Загружаем только изменившиеся педали: у остальных не трогаем ни звук, ни IR
+    auto loadIfChanged = [](EffectBase& effect, const juce::XmlElement* state)
+    {
+        if (state == nullptr)
+            return;
+
+        const auto current = effect.saveState().createXml();
+
+        if (current == nullptr || ! current->isEquivalentTo(state, false))
+            effect.loadState(juce::ValueTree::fromXml(*state));
+    };
+
+    for (const auto& [effect, state] : targets)
+        loadIfChanged(*effect, state);
+
+    auto* masterState = xml.getChildByName(masterTag);
+
+    if (masterState != nullptr && masterState->getFirstChildElement() != nullptr)
+    {
+        loadIfChanged(*master, masterState->getFirstChildElement());
+    }
+    else
+    {
+        resetToDefaults(*master);
+        master->clearOtherSnapshot();
+    }
+
+    activeSnapshot = xml.getStringAttribute(snapshotAttr) == "B" ? 1 : 0;
+
+    return ApplyResult::inPlace;
+}
+
 //==============================================================================
 // Snapshots A/B
 void AudioEngine::selectSnapshot(int index)

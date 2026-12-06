@@ -83,6 +83,25 @@ public:
     // Поиск: каждое слово запроса должно встретиться в имени, категории, папке или тегах
     static bool matchesSearch(const Preset& preset, const juce::String& query);
 
+    // --- Сортировка списка (браузер и быстрое меню). Номера Program Change и ‹ › не меняются:
+    // они всегда идут в порядке библиотеки (getPresets)
+    enum class SortMode { library, name, genre };
+
+    SortMode getSortMode() const noexcept { return sortMode; }
+    void setSortMode(SortMode mode);   // запоминается в папке пользователя
+
+    static juce::String sortModeName(SortMode mode);
+
+    // Жанр для сортировки: стиль factory-пресета, у своих - папка (или "User")
+    static juce::String getGenre(const Preset& preset);
+
+    // library - как есть; name - по имени; genre - по жанру, внутри по имени
+    static void sortPresets(std::vector<Preset>& presets, SortMode mode);
+
+    // Проверка заводских пресетов (для тестов): неизвестные педали и параметры,
+    // значения вне диапазона, повторяющиеся имена. Пусто - всё в порядке
+    juce::StringArray validateFactoryPresets() const;
+
     // --- Текущий пресет
     juce::String getCurrentName() const   { return currentName; }
     bool isCurrentFactory() const         { return currentIsFactory; }
@@ -97,10 +116,19 @@ public:
     // Состояние цепочки сразу после загрузки/сохранения пресета (для isModified)
     const juce::XmlElement* getBaseline() const { return baselineState.get(); }
 
+    // То же состояние в обычной форме (createRackState) - его можно загрузить (Compare)
+    const juce::XmlElement* getSavedState() const { return savedState.get(); }
+
+    // Копия сохранённого состояния; если его нет (сессия до v0.5.2) - пресет заново из файла
+    // или factory-списка. nullptr - текущего пресета нет
+    std::unique_ptr<juce::XmlElement> createSavedState() const;
+
     // Восстановить "текущий пресет" при запуске, не трогая цепочку
-    // (цепочка уже восстановлена из рабочего состояния). file пустой - user-пресет из корня по имени
+    // (цепочка уже восстановлена из рабочего состояния). file пустой - user-пресет из корня по имени.
+    // saved - getSavedState() из прошлой сессии (может отсутствовать)
     void restoreCurrent(const juce::String& name, bool isFactory,
-                        std::unique_ptr<juce::XmlElement> baseline, const juce::File& file = {});
+                        std::unique_ptr<juce::XmlElement> baseline, const juce::File& file = {},
+                        std::unique_ptr<juce::XmlElement> saved = nullptr);
 
     static juce::String sanitiseName(const juce::String& name);
 
@@ -128,6 +156,7 @@ private:
 
     void loadFavourites();
     void saveFavourites() const;
+    void loadLibrarySettings();
 
     AudioEngine& engine;
     juce::File userDirectory;
@@ -136,8 +165,10 @@ private:
     bool currentIsFactory = false;
     juce::File currentFile;
     std::unique_ptr<juce::XmlElement> baselineState;   // для isModified()
+    std::unique_ptr<juce::XmlElement> savedState;      // для Compare
 
     juce::StringArray favourites;
+    SortMode sortMode = SortMode::library;
     mutable std::map<juce::String, UserInfo> userInfoCache;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetManager)

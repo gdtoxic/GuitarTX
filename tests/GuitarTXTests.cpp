@@ -2,7 +2,8 @@
 //   Pitch (точность, Dive/Rise, bypass), Delay (тайминги, ping-pong, стабильность, duck),
 //   Reverb (RT60, стабильность, стерео), встроенный кабинет, EQ, хвосты при bypass,
 //   MIDI (learn, футсвитчи, program change, XML), узел тюнера (детекция, mute), загрузка всех заводских пресетов,
-//   LFO у Pitch, кривые EQ, сброс IR, снапшоты A/B, рекордер DI + Wet и re-amp.
+//   LFO у Pitch, кривые EQ, сброс IR, снапшоты A/B, рекордер DI + Wet и re-amp,
+//   история правок (Undo / Redo) и Compare с сохранённым пресетом.
 //
 //   cmake -B build -DGUITARTX_BUILD_TESTS=ON && cmake --build build --config Release
 //   build/GuitarTXTests_artefacts/Release/GuitarTXTests
@@ -36,6 +37,7 @@
 #include "WahProcessor.h"
 #include "HarmonizerProcessor.h"
 #include "InputSampler.h"
+#include "EditHistory.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -668,7 +670,89 @@ static void testPresets()
     }
 
     std::printf("Presets: %d factory presets loaded, %d with snapshot B\n", factory, withSnapshots);
-    CHECK(factory >= 90, "expected at least 90 factory presets, got %d", factory);
+    CHECK(factory >= 120, "expected at least 120 factory presets, got %d", factory);
+
+    // Опечатки в заводских пресетах: неизвестные параметры, значения вне диапазона, повторы имён
+    const auto problems = presets.validateFactoryPresets();
+
+    for (const auto& problem : problems)
+        CHECK(false, "factory preset: %s", problem.toRawUTF8());
+
+    std::printf("Factory preset validation: %d problem(s)\n", problems.size());
+
+    // Новые категории на месте
+    int classics = 0, experimental = 0;
+    for (const auto& preset : presets.getPresets())
+    {
+        classics     += preset.isFactory && preset.category == "Classics" ? 1 : 0;
+        experimental += preset.isFactory && preset.category == "Experimental" ? 1 : 0;
+    }
+    CHECK(classics >= 16 && experimental >= 14, "new categories: Classics %d, Experimental %d", classics, experimental);
+}
+
+static void testSorting()
+{
+    // Пресеты: по имени и по жанру
+    auto make = [](const char* name, bool factory, const char* category, const char* folder)
+    {
+        PresetManager::Preset p;
+        p.name = name; p.isFactory = factory; p.category = category; p.folder = folder;
+        return p;
+    };
+
+    std::vector<PresetManager::Preset> list { make("Zed", true, "Metal", ""), make("alpha", false, "", ""),
+                                              make("Beta", true, "Doom", ""), make("Preset 10", true, "Doom", ""),
+                                              make("Preset 9", true, "Doom", ""), make("Gamma", false, "", "Live") };
+    auto byName = list;
+    PresetManager::sortPresets(byName, PresetManager::SortMode::name);
+    CHECK(byName[0].name == "alpha" && byName[1].name == "Beta" && byName[2].name == "Gamma"
+          && byName[3].name == "Preset 9" && byName[4].name == "Preset 10" && byName[5].name == "Zed",
+          "sort by name (natural, case-insensitive): %s %s %s %s %s %s", byName[0].name.toRawUTF8(), byName[1].name.toRawUTF8(),
+          byName[2].name.toRawUTF8(), byName[3].name.toRawUTF8(), byName[4].name.toRawUTF8(), byName[5].name.toRawUTF8());
+
+    auto byGenre = list;
+    PresetManager::sortPresets(byGenre, PresetManager::SortMode::genre);
+    CHECK(byGenre[0].name == "Beta" && byGenre[1].name == "Preset 9" && byGenre[2].name == "Preset 10"
+          && byGenre[3].name == "Gamma" && byGenre[4].name == "Zed" && byGenre[5].name == "alpha",
+          "sort by genre: %s %s %s %s %s %s", byGenre[0].name.toRawUTF8(), byGenre[1].name.toRawUTF8(), byGenre[2].name.toRawUTF8(),
+          byGenre[3].name.toRawUTF8(), byGenre[4].name.toRawUTF8(), byGenre[5].name.toRawUTF8());
+
+    auto library = list;
+    PresetManager::sortPresets(library, PresetManager::SortMode::library);
+    CHECK(library[0].name == "Zed" && library[5].name == "Gamma", "library order must stay as is");
+
+    // Режим сортировки запоминается в папке пользователя
+    {
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("GuitarTXSortTest");
+        dir.deleteRecursively();
+
+        AudioEngine engine;
+        {
+            PresetManager first(engine, dir);
+            CHECK(first.getSortMode() == PresetManager::SortMode::library, "default sort mode");
+            first.setSortMode(PresetManager::SortMode::genre);
+        }
+
+        PresetManager second(engine, dir);
+        CHECK(second.getSortMode() == PresetManager::SortMode::genre, "sort mode must persist");
+        dir.deleteRecursively();
+    }
+
+    // Педали: у каждой есть группа из списка, в каждой группе есть педали
+    const auto& categories = EffectRegistry::getCategories();
+    for (const auto& descriptor : EffectRegistry::getAll())
+        CHECK(categories.contains(descriptor.category), "pedal %s has unknown group '%s'",
+              descriptor.typeId.toRawUTF8(), descriptor.category.toRawUTF8());
+
+    for (const auto& category : categories)
+    {
+        int count = 0;
+        for (const auto& descriptor : EffectRegistry::getAll())
+            count += descriptor.category == category ? 1 : 0;
+        CHECK(count > 0, "pedal group %s is empty", category.toRawUTF8());
+    }
+
+    std::printf("Sorting: presets by name / genre, pedal groups -> %s\n", failures == 0 ? "ok" : "see failures");
 }
 
 // LFO: Square с размахом -12 - половину цикла исходная высота, половину - октава вниз
@@ -3084,6 +3168,181 @@ static void testCompressorDistortion()
     }
 }
 
+static void testEditHistory()
+{
+    AudioEngine engine;
+    engine.createDefaultRack();   // gate, distortion, cabinet
+
+    auto* dist = engine.getEffect(1);
+    setParam(*dist, "gain", 20.0f);
+
+    EditHistory history(engine, 1, 100);
+    history.reset();
+    CHECK(! history.canUndo() && ! history.canRedo(), "history must start empty");
+
+    // Правка фиксируется, когда значение продержалось один опрос
+    setParam(*dist, "gain", 30.0f);
+    const bool firstPoll = history.poll();
+    const bool secondPoll = history.poll();
+    CHECK(! firstPoll && secondPoll && history.getNumUndoSteps() == 1, "settled edit must become one step (%d %d, steps %d)",
+          (int) firstPoll, (int) secondPoll, history.getNumUndoSteps());
+
+    // Поворот ручки (значение меняется на каждом опросе) - один шаг после остановки
+    for (float g = 31.0f; g <= 36.0f; g += 1.0f)
+    {
+        setParam(*dist, "gain", g);
+        history.poll();
+    }
+
+    history.poll();
+    CHECK(history.getNumUndoSteps() == 2, "knob turn must be one step, got %d", history.getNumUndoSteps());
+
+    // Undo / Redo без перестройки цепочки
+    auto undone = history.undo();
+    const bool samePedal = engine.getEffect(1) == dist;
+    CHECK(undone.apply == AudioEngine::ApplyResult::inPlace && samePedal, "undo of a knob must not rebuild the chain");
+    CHECK(std::abs(valueOf(*dist, "gain") - 30.0f) < 0.05f, "undo restores gain 30, got %.2f", valueOf(*dist, "gain"));
+    CHECK(undone.what == "Distortion", "undo label '%s'", undone.what.toRawUTF8());
+
+    auto redone = history.redo();
+    CHECK(redone.done() && std::abs(valueOf(*dist, "gain") - 36.0f) < 0.05f, "redo restores gain 36, got %.2f", valueOf(*dist, "gain"));
+
+    history.undo();
+    history.undo();
+    CHECK(std::abs(valueOf(*dist, "gain") - 20.0f) < 0.05f && ! history.canUndo() && history.getNumRedoSteps() == 2,
+          "two undos return to the start");
+
+    // Новая правка после Undo стирает Redo
+    setParam(*dist, "gain", 25.0f);
+    history.poll();
+    history.poll();
+    CHECK(! history.canRedo() && history.getNumUndoSteps() == 1, "new edit must clear redo");
+
+    // Незафиксированная правка: Undo сразу возвращает значение до неё
+    setParam(*dist, "gain", 50.0f);
+    history.undo();
+    CHECK(std::abs(valueOf(*dist, "gain") - 25.0f) < 0.05f, "undo of an unsettled edit, got %.2f", valueOf(*dist, "gain"));
+    history.redo();
+
+    // Переключение A/B - не правка
+    const int stepsBefore = history.getNumUndoSteps();
+    engine.selectSnapshot(1);
+    history.poll();
+    history.poll();
+    CHECK(history.getNumUndoSteps() == stepsBefore, "A/B switch must not be an undo step");
+
+    // Undo в B остаётся в B
+    setParam(*dist, "gain", 60.0f);
+    history.poll();
+    history.poll();
+    history.undo();
+    CHECK(engine.getActiveSnapshot() == 1 && std::abs(valueOf(*dist, "gain") - 50.0f) < 0.05f,
+          "undo in snapshot B: active %d, gain %.2f", engine.getActiveSnapshot(), valueOf(*dist, "gain"));
+    engine.selectSnapshot(0);
+    history.reset();
+
+    // Состав цепочки: Undo пересобирает её
+    CHECK(engine.insertEffect(DelayProcessor::typeId) != nullptr, "insert delay");
+    history.poll();
+    history.poll();
+    auto chainUndo = history.undo();
+    CHECK(chainUndo.rebuilt() && engine.getNumEffects() == 3 && chainUndo.what == "Pedal chain",
+          "undo of an added pedal: rebuilt %d, pedals %d, label '%s'", (int) chainUndo.rebuilt(), engine.getNumEffects(),
+          chainUndo.what.toRawUTF8());
+    history.redo();
+    CHECK(engine.getNumEffects() == 4 && engine.getEffect(3)->getTypeId() == DelayProcessor::typeId, "redo of an added pedal");
+
+    // Лимит шагов
+    {
+        EditHistory small(engine, 0, 3);
+        small.reset();
+
+        for (int i = 0; i < 6; ++i)
+        {
+            setParam(*engine.getEffect(1), "gain", 10.0f + (float) i);
+            small.poll();
+        }
+
+        CHECK(small.getNumUndoSteps() == 3, "history limit 3, got %d", small.getNumUndoSteps());
+    }
+
+    // Параметр под MIDI-экспрессией: его движение - не правка, Undo его не трогает
+    {
+        EditHistory expression(engine, 1, 100);
+        expression.setIgnoredParameters([](const juce::String& type, const juce::String& id)
+                                        { return type == DistortionProcessor::typeId && id == "gain"; });
+        expression.reset();
+
+        auto* drive = engine.getEffect(1);
+        setParam(*drive, "gain", 12.0f);
+        expression.poll();
+        expression.poll();
+        const bool noStep = ! expression.canUndo();
+
+        setParam(*drive, "bass", 4.0f);
+        expression.poll();
+        expression.poll();
+        setParam(*drive, "gain", 44.0f);   // нога двигает педаль дальше
+        expression.undo();
+
+        std::printf("Expression pedal: no step %d, gain after undo %.1f\n", (int) noStep, valueOf(*drive, "gain"));
+        CHECK(noStep, "expression-controlled parameter must not create undo steps");
+        CHECK(std::abs(valueOf(*drive, "gain") - 44.0f) < 0.05f, "undo must keep the expression position");
+    }
+
+    // Compare с сохранённым пресетом
+    PresetManager presets(engine);
+
+    for (const auto& preset : presets.getPresets())
+        if (preset.isFactory && preset.name == "Doom 808")
+            presets.loadPreset(preset);
+
+    history.reset();
+    auto* first = engine.getEffect(0);
+    const bool wasOn = first->isEffectEnabled();
+    setParam(*first, EffectBase::enabledParameterId, wasOn ? 0.0f : 1.0f);
+    history.poll();
+    history.poll();
+    CHECK(presets.isModified(), "edit marks the preset modified");
+
+    auto saved = presets.createSavedState();
+    CHECK(saved != nullptr, "saved preset state");
+
+    if (saved != nullptr)
+    {
+        auto started = history.startCompare(*saved);
+        CHECK(started.done() && history.isComparing() && ! presets.isModified() && first->isEffectEnabled() == wasOn,
+              "compare plays the saved preset");
+
+        history.poll();
+        history.poll();
+        CHECK(history.isComparing(), "compare must survive polls without edits");
+
+        history.stopCompare();
+        CHECK(! history.isComparing() && presets.isModified() && first->isEffectEnabled() != wasOn,
+              "compare off returns the edits");
+
+        // Правка во время Compare: выход из Compare, Undo -> пресет -> своя версия
+        history.startCompare(*saved);
+        setParam(*first, EffectBase::enabledParameterId, wasOn ? 0.0f : 1.0f);
+        history.poll();
+        history.poll();
+        CHECK(! history.isComparing(), "edit during compare must leave compare");
+
+        history.undo();
+        CHECK(! presets.isModified(), "first undo after compare-edit returns to the saved preset");
+        history.undo();
+        CHECK(first->isEffectEnabled() != wasOn && presets.isModified(), "second undo returns to the own edits");
+    }
+
+    // Сессия до v0.5.2 (без сохранённого состояния): Compare берёт пресет из factory-списка
+    auto baseline = engine.createRackState(true);
+    presets.restoreCurrent("Doom 808", true, std::move(baseline));
+    CHECK(presets.getSavedState() == nullptr && presets.createSavedState() != nullptr, "saved state fallback for old sessions");
+
+    std::printf("Edit history: undo / redo / compare -> %s\n", failures == 0 ? "ok" : "see failures");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -3129,12 +3388,16 @@ int main()
     testAmpModels();
     stage("testNewPedals");
     testNewPedals();
-    std::printf(failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     stage("testInputSampler");
     testInputSampler();
     stage("testCompressorDistortion");
     testCompressorDistortion();
+    stage("testEditHistory");
+    testEditHistory();
+    stage("testSorting");
+    testSorting();
     stage("testStressAllEffects");
     testStressAllEffects();
+    std::printf(failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }

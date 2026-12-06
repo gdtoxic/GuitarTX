@@ -13,6 +13,9 @@ struct EffectDescriptor
     // Только для параллельной ветки: эффект генерирует свой слой и не пропускает
     // исходный сигнал (Sub 808). В основной цепочке он "съел" бы гитару.
     bool parallelOnly = false;
+
+    // Группа в меню "+" (одна из EffectRegistry::getCategories())
+    juce::String category;
 };
 
 namespace EffectRegistry
@@ -23,4 +26,8 @@ namespace EffectRegistry
     std::unique_ptr<EffectBase> create(const juce::String& typeId);
 
     bool isParallelOnly(const juce::String& typeId);
+
+    // Группы педалей в порядке типичной цепочки: Dynamics, Filter & EQ, Drive, Cabinet & Tone,
+    // Pitch, Modulation, Time, Special
+    const juce::StringArray& getCategories();
 }

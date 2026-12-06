@@ -19,34 +19,41 @@
 namespace
 {
     template <typename EffectType>
-    EffectDescriptor describe(const juce::String& displayName, bool parallelOnly = false)
+    EffectDescriptor describe(const juce::String& category, const juce::String& displayName, bool parallelOnly = false)
     {
         return { EffectType::typeId, displayName,
                  [] { return std::unique_ptr<EffectBase>(std::make_unique<EffectType>()); },
-                 parallelOnly };
+                 parallelOnly, category };
     }
+}
+
+const juce::StringArray& EffectRegistry::getCategories()
+{
+    static const juce::StringArray categories { "Dynamics", "Filter & EQ", "Drive", "Cabinet & Tone",
+                                                "Pitch", "Modulation", "Time", "Special" };
+    return categories;
 }
 
 const std::vector<EffectDescriptor>& EffectRegistry::getAll()
 {
     static const std::vector<EffectDescriptor> registry
     {
-        describe<NoiseGateProcessor>("Noise Gate"),
-        describe<CompressorProcessor>("Compressor"),
-        describe<WahProcessor>      ("Wah (pedal / auto / LFO)"),
-        describe<OverdriveProcessor>("Overdrive"),
-        describe<DistortionProcessor>("Distortion (High Gain)"),
-        describe<CabinetProcessor>  ("Cabinet (IR)"),
-        describe<ToneMatchProcessor>("Tone Match"),
-        describe<PitchProcessor>    ("Pitch (octave / whammy / dive)"),
-        describe<HarmonizerProcessor>("Harmonizer (in key)"),
-        describe<ModulationProcessor>("Modulation (chorus / flanger / phaser / tremolo)"),
-        describe<DelayProcessor>    ("Delay (digital / tape / ping-pong)"),
-        describe<ReverbProcessor>   ("Reverb (room / plate / hall)"),
-        describe<EqProcessor>       ("EQ (parametric)"),
-        describe<ChaosProcessor>    ("Chaos (fuzz / crush / ring)"),
-        describe<GlitchProcessor>   ("Glitch (stutter / glitch / freeze)"),
-        describe<SubProcessor>      ("Sub 808", true),
+        describe<NoiseGateProcessor> ("Dynamics",       "Noise Gate"),
+        describe<CompressorProcessor>("Dynamics",       "Compressor"),
+        describe<WahProcessor>       ("Filter & EQ",    "Wah (pedal / auto / LFO)"),
+        describe<OverdriveProcessor> ("Drive",          "Overdrive"),
+        describe<DistortionProcessor>("Drive",          "Distortion (High Gain)"),
+        describe<CabinetProcessor>   ("Cabinet & Tone", "Cabinet (IR)"),
+        describe<ToneMatchProcessor> ("Cabinet & Tone", "Tone Match"),
+        describe<PitchProcessor>     ("Pitch",          "Pitch (octave / whammy / dive)"),
+        describe<HarmonizerProcessor>("Pitch",          "Harmonizer (in key)"),
+        describe<ModulationProcessor>("Modulation",     "Modulation (chorus / flanger / phaser / tremolo)"),
+        describe<DelayProcessor>     ("Time",           "Delay (digital / tape / ping-pong)"),
+        describe<ReverbProcessor>    ("Time",           "Reverb (room / plate / hall)"),
+        describe<EqProcessor>        ("Filter & EQ",    "EQ (parametric)"),
+        describe<ChaosProcessor>     ("Special",        "Chaos (fuzz / crush / ring)"),
+        describe<GlitchProcessor>    ("Special",        "Glitch (stutter / glitch / freeze)"),
+        describe<SubProcessor>       ("Special",        "Sub 808", true),
     };
 
     return registry;
