@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "PitchDetector.h"
 #include "NoiseGateProcessor.h"
 #include "OverdriveProcessor.h"
 #include "CabinetProcessor.h"
@@ -122,6 +123,7 @@ MainComponent::MainComponent()
 
     setupMidi();
     setupRecorder();
+    setupSampler();
     setupDrums();
     setupLooper();
     setupSnapshots();
@@ -163,6 +165,7 @@ MainComponent::~MainComponent()
     audioEngine.getRecorder().onStoppedAutomatically = nullptr;
     audioEngine.getRecorder().stopReamp();
     audioEngine.getRecorder().stop();
+    saveSamplerSettings();
 
     saveStateIfChanged();
     saveDeviceState();
@@ -393,6 +396,7 @@ void MainComponent::setupMidi()
     };
     midi.onToggleDrums = [this] { toggleDrums(); };
     midi.onListen      = [this] { drumAssistant.toggleListen(); };
+    midi.onToggleSampler = [this] { toggleSampler(); };
 
     // Режим Hold: пока держишь - включено
     midi.onHold = [this](MidiController::Kind kind, bool down)
@@ -444,6 +448,7 @@ void MainComponent::setupMidi()
             case K::looperStop:
             case K::looperUndo:
             case K::looperClear:
+            case K::sampler:
                 break;
         }
     };
@@ -473,6 +478,7 @@ void MainComponent::setupMidi()
             case MidiController::Kind::drums:
             case MidiController::Kind::listen:
             case MidiController::Kind::looper:
+            case MidiController::Kind::sampler:
                 break;
         }
     };
@@ -515,6 +521,186 @@ void MainComponent::setupRecorder()
     recorder.onStoppedAutomatically = [this](const juce::String& message) { showTransientStatus(message, 8.0); };
 
     updateRecordButton();
+}
+
+//==============================================================================
+// Сэмплер на входе
+namespace
+{
+    juce::String noteName(int midiNote)
+    {
+        return juce::String(PitchDetector::getNoteName(midiNote)) + juce::String(PitchDetector::getOctave(midiNote));
+    }
+}
+
+void MainComponent::setupSampler()
+{
+    if (auto saved = settings.loadXml("sampler"))
+        audioEngine.getSampler().restoreFromXml(*saved);
+
+    stage.onInputButton = [this] { toggleSampler(); };
+    stage.onInputMenu   = [this] { showSamplerMenu(); };
+
+    updateSamplerDisplay();
+}
+
+void MainComponent::saveSamplerSettings()
+{
+    settings.saveXml("sampler", audioEngine.getSampler().createXml().get());
+}
+
+void MainComponent::toggleSampler()
+{
+    auto& sampler = audioEngine.getSampler();
+
+    if (! sampler.isLoaded())
+    {
+        chooseSample();
+        return;
+    }
+
+    sampler.setEnabled(! sampler.isEnabled());
+    showTransientStatus(sampler.isEnabled() ? "Sampler on: the guitar plays " + sampler.getFile().getFileName()
+                                            : juce::String("Sampler off: guitar"), 3.0);
+    saveSamplerSettings();
+    updateSamplerDisplay();
+}
+
+void MainComponent::showSamplerMenu()
+{
+    using Sens = InputSampler::Sensitivity;
+    auto& sampler = audioEngine.getSampler();
+    const bool loaded = sampler.isLoaded();
+
+    // Основная нота: авто (найденная при загрузке) или вручную по октавам
+    juce::PopupMenu roots;
+    const int detected = sampler.getDetectedRoot();
+    roots.addItem(1000, "Auto (" + (detected >= 0 ? noteName(detected) : juce::String("no pitch found, C4")) + ")",
+                  true, sampler.getRootOverride() < 0);
+
+    for (int octave = 0; octave <= 6; ++octave)
+    {
+        juce::PopupMenu notes;
+
+        for (int n = 0; n < 12; ++n)
+        {
+            const int midiNote = (octave + 1) * 12 + n;
+            notes.addItem(1000 + 1 + midiNote, noteName(midiNote), true, sampler.getRootOverride() == midiNote);
+        }
+
+        roots.addSubMenu("Octave " + juce::String(octave), notes, true, nullptr,
+                         sampler.getRootOverride() >= (octave + 1) * 12 && sampler.getRootOverride() < (octave + 2) * 12);
+    }
+
+    juce::PopupMenu transpose;
+    for (const int st : { 24, 12, 7, 5, 0, -5, -7, -12, -24 })
+        transpose.addItem(2000 + 100 + st, (st > 0 ? "+" : "") + juce::String(st)
+                                               + (std::abs(st) == 12 ? " (octave)" : std::abs(st) == 24 ? " (2 octaves)" : ""),
+                          true, sampler.getTranspose() == st);
+
+    juce::PopupMenu sensitivity;
+    sensitivity.addItem(3000, "Low (hard picking only)", true, sampler.getSensitivity() == Sens::low);
+    sensitivity.addItem(3001, "Medium",                  true, sampler.getSensitivity() == Sens::medium);
+    sensitivity.addItem(3002, "High (light notes too)",  true, sampler.getSensitivity() == Sens::high);
+
+    juce::PopupMenu levels;
+    for (const int db : { 6, 3, 0, -3, -6, -12, -18 })
+        levels.addItem(4000 + 100 + db, (db > 0 ? "+" : "") + juce::String(db) + " dB", true,
+                       juce::roundToInt(sampler.getLevelDb()) == db);
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader(loaded ? "Sampler: " + sampler.getFile().getFileName() : juce::String("Sampler"));
+    menu.addItem(1, loaded ? "Load another sample..." : "Load a sample (WAV, AIFF, FLAC, MP3)...");
+    menu.addItem(2, "Sampler on (the guitar plays the sample)", loaded, sampler.isEnabled() && loaded);
+    menu.addSeparator();
+    menu.addItem(3, "Follow pitch (sample at the note you play)", true, sampler.getFollowPitch());
+    menu.addSubMenu("Root note of the sample", roots, sampler.getFollowPitch());
+    menu.addSubMenu("Transpose", transpose);
+    menu.addItem(4, "Dynamics (louder when you pick harder)", true, sampler.getDynamics());
+    menu.addSubMenu("Pick sensitivity", sensitivity);
+    menu.addSubMenu("Level", levels);
+    menu.addSeparator();
+    menu.addItem(5, "Unload sample", loaded);
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stage.getInputMenuTarget()),
+                       [safeThis](int result)
+                       {
+                           if (safeThis == nullptr || result == 0)
+                               return;
+
+                           auto& sm = safeThis->audioEngine.getSampler();
+
+                           if (result == 1)       { safeThis->chooseSample(); return; }
+                           else if (result == 2)  { safeThis->toggleSampler(); return; }
+                           else if (result == 3)  sm.setFollowPitch(! sm.getFollowPitch());
+                           else if (result == 4)  sm.setDynamics(! sm.getDynamics());
+                           else if (result == 5)  sm.unload();
+                           else if (result >= 4000) sm.setLevelDb((float) (result - 4100));
+                           else if (result >= 3000) sm.setSensitivity((Sens) (result - 3000));
+                           else if (result >= 2000) sm.setTranspose(result - 2100);
+                           else if (result == 1000) sm.setRootOverride(InputSampler::autoRoot);
+                           else if (result > 1000)  sm.setRootOverride(result - 1001);
+
+                           safeThis->saveSamplerSettings();
+                           safeThis->updateSamplerDisplay();
+                       });
+}
+
+void MainComponent::chooseSample()
+{
+    auto& sampler = audioEngine.getSampler();
+    const auto start = sampler.getFile().existsAsFile() ? sampler.getFile().getParentDirectory()
+                                                        : audioEngine.getRecorder().getFolder();
+
+    sampleChooser = std::make_unique<juce::FileChooser>("Sample for the guitar", start, InputSampler::getWildcard());
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    sampleChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                               [safeThis](const juce::FileChooser& chooser)
+                               {
+                                   const auto file = chooser.getResult();
+
+                                   if (safeThis == nullptr || ! file.existsAsFile())
+                                       return;
+
+                                   auto& sm = safeThis->audioEngine.getSampler();
+                                   juce::String error;
+
+                                   if (sm.load(file, error))
+                                   {
+                                       sm.setEnabled(true);
+                                       const int root = sm.getDetectedRoot();
+                                       safeThis->showTransientStatus("Sampler: " + file.getFileName() + "  -  root "
+                                                                     + (root >= 0 ? noteName(root) : juce::String("not found (set it in the menu)"))
+                                                                     + ". Play a note!", 6.0);
+                                   }
+                                   else
+                                   {
+                                       safeThis->showTransientStatus("Sample failed: " + error, 8.0);
+                                   }
+
+                                   safeThis->saveSamplerSettings();
+                                   safeThis->updateSamplerDisplay();
+                               });
+}
+
+void MainComponent::updateSamplerDisplay()
+{
+    auto& sampler = audioEngine.getSampler();
+    const int note = sampler.getLastNote();
+
+    juce::String meta;
+
+    if (sampler.isActive())
+        meta = sampler.getFollowPitch() ? (note >= 0 ? noteName(note) : juce::String("play"))
+                                        : juce::String("fixed");
+    else if (sampler.isLoaded())
+        meta = "off";
+
+    stage.setInputSource(sampler.isLoaded(), sampler.isActive(), sampler.getFile().getFileNameWithoutExtension(), meta);
 }
 
 //==============================================================================
@@ -1260,6 +1446,7 @@ void MainComponent::timerCallback()
     updateMasterButton();
     updateDrumButtons();
     updateLooperButton();
+    updateSamplerDisplay();
 
     if (audioEngine.getRecorder().isRecording() || audioEngine.getRecorder().isReamping())
         updateRecordButton();

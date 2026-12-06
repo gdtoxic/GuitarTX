@@ -18,6 +18,11 @@ MIDI: MIDI button. Right-click a knob -> MIDI Learn (expression pedal), right-cl
      Tap tempo for Glitch. Program Change N -> preset N+1. Enable MIDI inputs in Settings.
 Recorder: REC button - DI (dry) + Wet (processed) WAV files in Documents\GuitarTX\Recordings.
      Re-amp (menu next to REC): plays a DI file through the current preset and records it again.
+Sampler: INPUT section next to the input knob - load a WAV / AIFF / FLAC / MP3, the guitar plays it:
+     each pick starts the sample at the note you play (single notes). Menu: root note, transpose,
+     follow pitch, dynamics, sensitivity, level. Round button: on / off.
+Audio buffer: Settings -> Audio. Many ASIO drivers offer only the buffer set in their own panel -
+     press Driver panel, choose 128 or 64 samples there.
 Drums: DRUMS button (play / stop next to it). Kits Doom / Metal / Industrial or your own WAV per track,
      32-step sequencer, 14 factory patterns, global tempo + Tap. Your patterns: %APPDATA%\GuitarTX\Patterns
      LISTEN: play a riff, stop - tempo and a matching beat are set. FOLLOW: drums start with your first note
