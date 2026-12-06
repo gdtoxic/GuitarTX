@@ -139,6 +139,13 @@ namespace
                 line(s.stroke, { P(8.5f, 14), P(10, 14), P(11.2f, 10.5f), P(12.8f, 17.5f), P(14, 14), P(15.5f, 14) });
                 break;
 
+            case Id::compare:   // туда-обратно: правки <-> сохранённый пресет
+                line(s.stroke, { P(4, 8), P(20, 8) });
+                line(s.stroke, { P(16, 4), P(20, 8), P(16, 12) });
+                line(s.stroke, { P(20, 16), P(4, 16) });
+                line(s.stroke, { P(8, 12), P(4, 16), P(8, 20) });
+                break;
+
             case Id::none:
                 break;
         }

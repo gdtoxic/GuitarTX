@@ -2,6 +2,48 @@
 
 All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.5.2] - 2026-12-06
+
+Undo / Redo, Compare, 30 new presets, sorting of presets and pedals.
+
+### Added
+- **Undo / Redo** of edits: buttons next to the preset, **Ctrl+Z**, **Ctrl+Y** / **Ctrl+Shift+Z**.
+  - One turn of a knob is one step (an edit is taken when the value has held for ~0.2-0.4 s); up to 100 steps.
+  - Pedal chain edits are undone too: a pedal added, removed or moved, Copy A to B.
+  - Knob-only steps change just the values that differ: no chain rebuild, no gap in the sound, the knobs glide
+    (v0.5.1 smoothing); a chain step rebuilds it like a preset load and keeps the selected pedal position.
+  - Undo keeps the active snapshot (A or B); switching A / B is not an edit.
+  - The status line names what changed ("Undo: Distortion", "Redo: Pedal chain").
+  - Knobs mapped to MIDI CC (expression pedal) are not recorded, and Undo leaves them where the foot is.
+  - Loading a preset starts a new history.
+- **Compare**: the ⇄ button (active when the preset is modified) plays the saved preset, a second click returns
+  your edits. Turning a knob while comparing continues from the saved preset; Undo still brings your version back.
+  The session remembers the saved preset, so Compare works after a restart.
+
+- **30 new factory presets** (120 in total) in two new categories:
+  - **Classics** (16) — well-known sounds: Surf Spring Clean, Rockabilly Slapback, Texas Blues Crunch, Funk Chicken
+    Scratch, Jangle 12-String, Classic Rock Stack, 80s Arena Solo, Desert Stoner Fuzz, Neo-Classical Shred, Dream Pop
+    Shimmer, Post-Rock Build, Reggae Skank, Country Chicken Pickin', Synthwave Lead, Spaghetti Western, Prog Clean Interlude;
+  - **Experimental** (14) — the guitar as a synth: Octave Cascade, Underwater, Alien Transmission, Glass Harmonica,
+    Theremin Ghost, Gated Chop, Sub Quake, Endless Organ, Rubber Band, Wormhole, Ghost Choir, Mosquito Swarm, Music Box,
+    Sci-Fi Laser.
+- **Preset sorting**: Library order / Name / Genre — in the browser (next to the search box) and in the quick list
+  (Sort submenu). Name sorting is natural ("Preset 9" before "Preset 10"); Genre sorts by style, then by name
+  (user presets by folder). The choice is remembered. Program Change numbers and ‹ › keep the library order.
+- **Pedal menu (+) grouped**: Dynamics, Filter & EQ, Drive, Cabinet & Tone, Pitch, Modulation, Time, Special — in
+  signal-chain order, alphabetical inside a group; or one A-Z list (Sort submenu at the bottom, remembered).
+
+### Changed
+- The preset name field is narrower (264 px) to fit Undo / Redo / Compare in the header.
+- With Name / Genre sorting the browser lists strictly by that key (favourites are no longer moved to the top).
+
+### Tests
+- Edit history: settling, one step per knob turn, Undo / Redo in place, chain Undo with rebuild, A / B, step limit,
+  expression-mapped parameters, Compare (on / off / edit while comparing), old sessions without a saved preset.
+- Factory preset validation: every pedal type, parameter id and value range of all 120 presets, unique names.
+- Sorting: by name (natural, case-insensitive), by genre, library order; the sort mode persists; every pedal has a group.
+- "ALL TESTS PASSED" is printed after the last stage.
+
 ## [0.5.1] - 2026-11-05
 
 ### Added

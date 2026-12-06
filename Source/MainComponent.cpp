@@ -73,7 +73,10 @@ MainComponent::MainComponent()
 
     // Масштаб интерфейса - до первого показа окна
     if (auto ui = settings.loadXml("ui"))
+    {
         applyInterfaceScale((float) ui->getDoubleAttribute("scale", 1.0));
+        RackComponent::setPickerAlphabetical(ui->getStringAttribute("pedalSort") == "az");
+    }
 
     // Педалборд, gain'ы и текущий пресет
     restoreRack();
@@ -109,6 +112,7 @@ MainComponent::MainComponent()
     {
         lane->onSelectionChanged = [this, lane](EffectBase* effect) { onRackSelection(*lane, effect); };
         lane->onRackChanged      = [this] { saveStateIfChanged(); };
+        lane->onPickerSortChanged = [this] { saveUiSettings(); };
         addAndMakeVisible(*lane);
     }
 
@@ -127,6 +131,7 @@ MainComponent::MainComponent()
     setupDrums();
     setupLooper();
     setupSnapshots();
+    setupHistory();
     setupHeader();
 
     lastSavedRack    = audioEngine.createRackState();
@@ -159,6 +164,9 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+
+    if (shortcutTarget != nullptr)
+        shortcutTarget->removeKeyListener(&shortcuts);
     audioEngine.getDeviceManager().removeChangeListener(this);
 
     // Дописать файлы, пока движок жив
@@ -233,12 +241,20 @@ void MainComponent::restoreSession(const juce::XmlElement* oldRackState)
         if (auto* stored = session->getChildByName("GuitarTXRack"))
             baseline = std::make_unique<juce::XmlElement>(*stored);
 
+        // Сохранённый пресет в обычной форме (для Compare, с v0.5.2)
+        std::unique_ptr<juce::XmlElement> saved;
+
+        if (auto* wrapper = session->getChildByName("SavedPreset"))
+            if (auto* stored = wrapper->getFirstChildElement())
+                saved = std::make_unique<juce::XmlElement>(*stored);
+
         const auto presetFile = session->getStringAttribute("presetFile");
 
         presetManager.restoreCurrent(presetName,
                                      session->getBoolAttribute("presetFactory"),
                                      std::move(baseline),
-                                     juce::File::isAbsolutePath(presetFile) ? juce::File(presetFile) : juce::File());
+                                     juce::File::isAbsolutePath(presetFile) ? juce::File(presetFile) : juce::File(),
+                                     std::move(saved));
     }
 }
 
@@ -1058,6 +1074,205 @@ void MainComponent::updateSnapshotButtons()
         snapshotButtons[(size_t) i].setToggleState(i == active, juce::dontSendNotification);
 }
 
+//==============================================================================
+// Undo / Redo и Compare
+void MainComponent::setupHistory()
+{
+    undoButton.setTooltip("Undo the last edit (Ctrl+Z)");
+    redoButton.setTooltip("Redo (Ctrl+Y or Ctrl+Shift+Z)");
+    compareButton.setTooltip("Compare: hear the saved preset, click again to return to your edits");
+    compareButton.setClickingTogglesState(false);
+
+    undoButton.onClick    = [this] { undoEdit(); };
+    redoButton.onClick    = [this] { redoEdit(); };
+    compareButton.onClick = [this] { toggleCompare(); };
+
+    for (auto* button : { &undoButton, &redoButton, &compareButton })
+        addAndMakeVisible(*button);
+
+    shortcuts.onKey = [this](const juce::KeyPress& key) { return handleShortcut(key); };
+
+    // Ручки под MIDI-экспрессией (CC) двигает нога: это игра, а не правка
+    history.setIgnoredParameters([this](const juce::String& effectType, const juce::String& parameterId)
+    {
+        for (const auto& mapping : midi.getMappings())
+            if (mapping.kind == MidiController::Kind::parameter
+                && mapping.effectType == effectType && mapping.parameterId == parameterId)
+                return true;
+
+        return false;
+    });
+
+    // Точка отсчёта - цепочка, восстановленная при запуске
+    history.reset();
+    updateHistoryButtons();
+}
+
+void MainComponent::parentHierarchyChanged()
+{
+    auto* top = getTopLevelComponent();
+
+    if (top == shortcutTarget.getComponent())
+        return;
+
+    if (shortcutTarget != nullptr)
+        shortcutTarget->removeKeyListener(&shortcuts);
+
+    shortcutTarget = top;
+
+    if (top != nullptr)
+        top->addKeyListener(&shortcuts);
+}
+
+bool MainComponent::handleShortcut(const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+
+    if (! mods.isCommandDown() || mods.isAltDown())
+        return false;
+
+    const auto code = juce::CharacterFunctions::toLowerCase((juce::juce_wchar) key.getKeyCode());
+
+    if (code == 'z')
+    {
+        if (mods.isShiftDown()) redoEdit();
+        else                    undoEdit();
+
+        return true;
+    }
+
+    if (code == 'y' && ! mods.isShiftDown())
+    {
+        redoEdit();
+        return true;
+    }
+
+    return false;
+}
+
+void MainComponent::undoEdit()
+{
+    runHistoryAction([this] { return history.undo(); },
+                     history.isComparing() ? juce::String("Compare off") : juce::String("Undo"));
+}
+
+void MainComponent::redoEdit()
+{
+    runHistoryAction([this] { return history.redo(); }, "Redo");
+}
+
+void MainComponent::toggleCompare()
+{
+    if (history.isComparing())
+    {
+        runHistoryAction([this] { return history.stopCompare(); }, "Compare off");
+        return;
+    }
+
+    auto saved = presetManager.createSavedState();
+
+    if (saved == nullptr || ! presetManager.isModified())
+    {
+        updateHistoryButtons();
+        return;
+    }
+
+    runHistoryAction([this, &saved] { return history.startCompare(*saved); }, "Compare");
+
+    if (history.isComparing())
+        showTransientStatus("Compare: the saved preset is playing - click Compare again to return to your edits", 6.0);
+}
+
+void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>& action, const juce::String& verb)
+{
+    // Что выбрано: после перестройки цепочки выбираем ту же позицию
+    auto lane = AudioEngine::Lane::main;
+    int index = -1;
+
+    if (auto* effect = mainRack.getSelectedEffect())
+    {
+        index = audioEngine.indexOf(effect, AudioEngine::Lane::main);
+    }
+    else if (auto* parallelEffect = parallelRack.getSelectedEffect())
+    {
+        lane  = AudioEngine::Lane::parallel;
+        index = audioEngine.indexOf(parallelEffect, AudioEngine::Lane::parallel);
+    }
+
+    const bool masterShown = panel != nullptr && index < 0;
+
+    const auto result = action();
+
+    if (! result.done())
+    {
+        updateHistoryButtons();
+        return;
+    }
+
+    if (result.rebuilt())
+    {
+        // Педали пересозданы: новые плитки, выбор - на ту же позицию (или ближайшую)
+        {
+            const juce::ScopedValueSetter<bool> guard(changingSelection, true);
+            mainRack.setSelectedEffect(nullptr);
+            parallelRack.setSelectedEffect(nullptr);
+        }
+
+        mainRack.refresh();
+        parallelRack.refresh();
+
+        if (masterShown)
+        {
+            showMaster();
+        }
+        else
+        {
+            const int count = audioEngine.getNumEffects(lane);
+            auto* effect = count > 0 ? audioEngine.getEffect(juce::jlimit(0, count - 1, index), lane) : nullptr;
+
+            if (effect == nullptr)
+            {
+                lane   = AudioEngine::Lane::main;
+                effect = audioEngine.getEffect(0, lane);
+            }
+
+            (lane == AudioEngine::Lane::main ? mainRack : parallelRack).setSelectedEffect(effect);
+
+            if (effect == nullptr)
+                showPanelFor(nullptr);
+        }
+    }
+    else
+    {
+        // Те же педали: панель пересоздаём - у неё могут быть не только ручки (имя IR и т.п.)
+        if (masterShown)
+            showPanelFor(&audioEngine.getMaster());
+        else if (index >= 0)
+            showPanelFor(audioEngine.getEffect(index, lane));
+
+        mainRack.repaint();
+        parallelRack.repaint();
+    }
+
+    updateSnapshotButtons();
+    presetBar.updateDisplay();
+    updateHistoryButtons();
+    saveStateIfChanged();
+
+    showTransientStatus(result.what.isNotEmpty() ? verb + ": " + result.what : verb, 2.5);
+}
+
+void MainComponent::updateHistoryButtons()
+{
+    const bool comparing = history.isComparing();
+
+    undoButton.setEnabled(history.canUndo());
+    redoButton.setEnabled(history.canRedo());
+
+    compareButton.setToggleState(comparing, juce::dontSendNotification);
+    compareButton.setEnabled(comparing || (presetManager.hasCurrentPreset() && presetManager.isModified()));
+}
+
 void MainComponent::saveMidiSettings()
 {
     auto xml = midi.createXml();
@@ -1189,6 +1404,10 @@ void MainComponent::onPresetLoaded()
     // Цепочка заменена целиком: пересоздаём плитки и выбираем первую педаль
     refreshRacks();
 
+    // Новый пресет - новая точка отсчёта для Undo и Compare
+    history.reset();
+    updateHistoryButtons();
+
     saveStateIfChanged();
 }
 
@@ -1256,6 +1475,10 @@ std::unique_ptr<juce::XmlElement> MainComponent::createSessionState() const
 
         if (auto* baseline = presetManager.getBaseline())
             xml->addChildElement(new juce::XmlElement(*baseline));
+
+        // В обёртке: getChildByName("GuitarTXRack") должен находить эталон, а не эту копию
+        if (auto* saved = presetManager.getSavedState())
+            xml->createNewChildElement("SavedPreset")->addChildElement(new juce::XmlElement(*saved));
     }
 
     return xml;
@@ -1322,12 +1545,17 @@ void MainComponent::showSettingsMenu()
                            else if (result > 100)
                            {
                                safeThis->applyInterfaceScale((float) (result - 100) / 100.0f);
-
-                               juce::XmlElement ui("GuitarTXUi");
-                               ui.setAttribute("scale", (double) safeThis->interfaceScale);
-                               safeThis->settings.saveXml("ui", &ui);
+                               safeThis->saveUiSettings();
                            }
                        });
+}
+
+void MainComponent::saveUiSettings()
+{
+    juce::XmlElement ui("GuitarTXUi");
+    ui.setAttribute("scale", (double) interfaceScale);
+    ui.setAttribute("pedalSort", RackComponent::isPickerAlphabetical() ? "az" : "group");
+    settings.saveXml("ui", &ui);
 }
 
 void MainComponent::applyInterfaceScale(float scale)
@@ -1466,6 +1694,14 @@ void MainComponent::timerCallback()
         updateStatusLabel();
     }
 
+    // История правок: ~5 опросов в секунду, правка фиксируется, когда ручку отпустили
+    if (++historyTicks >= 6)
+    {
+        historyTicks = 0;
+        history.poll();
+        updateHistoryButtons();
+    }
+
     // Раз в ~2 секунды сохраняем состояние, если оно изменилось
     if (++saveTicks >= 60)
     {
@@ -1510,9 +1746,21 @@ void MainComponent::resized()
     tools.removeFromRight(6);
     tunerButton.setBounds(tools.removeFromRight(92).withSizeKeepingCentre(92, 38));
 
+    // Пресет | Undo, Redo, Compare | A/B
     constexpr int abWidth = 2 * 36, abGap = 10;
-    auto centre = header.withSizeKeepingCentre(PresetBar::preferredWidth + abGap + abWidth, 42);
+    constexpr int historyButton = 32, historyGap = 8, historyWidth = 3 * historyButton + 2 * 2;
+    auto centre = header.withSizeKeepingCentre(PresetBar::preferredWidth + historyGap + historyWidth + abGap + abWidth, 42);
     presetBar.setBounds(centre.removeFromLeft(PresetBar::preferredWidth));
+    centre.removeFromLeft(historyGap);
+
+    for (auto* button : { &undoButton, &redoButton, &compareButton })
+    {
+        button->setBounds(centre.removeFromLeft(historyButton));
+
+        if (button != &compareButton)
+            centre.removeFromLeft(2);
+    }
+
     centre.removeFromLeft(abGap);
     snapshotButtons[0].setBounds(centre.removeFromLeft(36));
     snapshotButtons[1].setBounds(centre.removeFromLeft(36));

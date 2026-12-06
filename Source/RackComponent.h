@@ -34,6 +34,12 @@ public:
     // Состав или порядок педалей изменился
     std::function<void()> onRackChanged;
 
+    // Меню "+": по группам (Dynamics, Drive, Time...) или одним списком по алфавиту.
+    // Настройка общая для обеих дорожек; onPickerSortChanged - сохранить её
+    static void setPickerAlphabetical(bool shouldBeAlphabetical) noexcept { pickerAlphabetical = shouldBeAlphabetical; }
+    static bool isPickerAlphabetical() noexcept                           { return pickerAlphabetical; }
+    std::function<void()> onPickerSortChanged;
+
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
@@ -47,6 +53,9 @@ public:
 private:
     friend class EffectTile;
 
+    // Пункты подменю сортировки (вне диапазона номеров педалей)
+    static constexpr int sortByGroupId = 1000, sortAlphabeticalId = 1001;
+
     void showAddMenu();
     void showTileMenu(EffectBase& effect);
     void addEffect(const juce::String& typeId);
@@ -55,6 +64,8 @@ private:
     int  getInsertIndexForX(int x) const;
     int  getDropMarkerX(int insertIndex) const;
     void timerCallback() override;
+
+    static inline bool pickerAlphabetical = false;
 
     AudioEngine& engine;
     const AudioEngine::Lane lane;

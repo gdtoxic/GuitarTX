@@ -81,6 +81,12 @@ public:
     std::unique_ptr<juce::XmlElement> createRackState(bool canonical = false) const;
     bool restoreRackState(const juce::XmlElement& xml);
 
+    // Применить состояние педалборда (Undo / Redo / Compare).
+    // Тот же состав цепочки - меняются только отличающиеся значения: граф не пересобирается,
+    // звук не прерывается, ручки плавно едут к новым значениям. Иначе - как restoreRackState
+    enum class ApplyResult { failed, inPlace, rebuilt };
+    ApplyResult applyRackState(const juce::XmlElement& xml);
+
     // Snapshots A/B: два набора значений параметров одной цепочки (включая On/Off педалей).
     // 0 = A, 1 = B. Переключение мгновенное, без перестройки графа
     int  getActiveSnapshot() const noexcept { return activeSnapshot; }

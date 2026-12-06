@@ -196,18 +196,75 @@ void RackComponent::showAddMenu()
     juce::PopupMenu menu;
     const auto& registry = EffectRegistry::getAll();
 
+    // Педали, доступные на этой дорожке, по алфавиту (id пункта - номер в реестре + 1)
+    std::vector<size_t> available;
+
     for (size_t i = 0; i < registry.size(); ++i)
         if (isParallel() || ! registry[i].parallelOnly)
+            available.push_back(i);
+
+    std::stable_sort(available.begin(), available.end(), [&registry](size_t a, size_t b)
+    {
+        return registry[a].displayName.compareNatural(registry[b].displayName) < 0;
+    });
+
+    if (pickerAlphabetical)
+    {
+        for (const size_t i : available)
             menu.addItem((int) i + 1, registry[i].displayName);
+    }
+    else
+    {
+        // По группам в порядке цепочки: заголовок группы, внутри - по алфавиту
+        for (const auto& category : EffectRegistry::getCategories())
+        {
+            bool headerAdded = false;
+
+            for (const size_t i : available)
+            {
+                if (registry[i].category != category)
+                    continue;
+
+                if (! headerAdded)
+                {
+                    menu.addSectionHeader(category);
+                    headerAdded = true;
+                }
+
+                menu.addItem((int) i + 1, registry[i].displayName);
+            }
+        }
+    }
+
+    menu.addSeparator();
+
+    juce::PopupMenu sortMenu;
+    sortMenu.addItem(sortByGroupId,      "By group", true, ! pickerAlphabetical);
+    sortMenu.addItem(sortAlphabeticalId, "A-Z",      true, pickerAlphabetical);
+    menu.addSubMenu(pickerAlphabetical ? "Sort: A-Z" : "Sort: by group", sortMenu);
 
     juce::Component::SafePointer<RackComponent> safeThis(this);
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&addButton),
                        [safeThis](int result)
                        {
+                           if (safeThis == nullptr || result == 0)
+                               return;
+
+                           if (result == sortByGroupId || result == sortAlphabeticalId)
+                           {
+                               setPickerAlphabetical(result == sortAlphabeticalId);
+
+                               if (safeThis->onPickerSortChanged != nullptr)
+                                   safeThis->onPickerSortChanged();
+
+                               safeThis->showAddMenu();   // сразу показываем меню в новом порядке
+                               return;
+                           }
+
                            const auto& entries = EffectRegistry::getAll();
 
-                           if (safeThis != nullptr && juce::isPositiveAndNotGreaterThan(result, (int) entries.size()) && result > 0)
+                           if (juce::isPositiveAndNotGreaterThan(result, (int) entries.size()))
                                safeThis->addEffect(entries[(size_t) result - 1].typeId);
                        });
 }

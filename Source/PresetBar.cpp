@@ -186,7 +186,37 @@ void PresetBar::showPresetMenu()
         return it->second;
     };
 
-    for (size_t i = 0; i < presets.size(); ++i)
+    // Порядок пунктов - по выбранной сортировке; id пункта - номер в порядке библиотеки
+    const auto sortMode = manager.getSortMode();
+    std::vector<size_t> order(presets.size());
+
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+
+    if (sortMode != PresetManager::SortMode::library)
+    {
+        auto sorted = presets;
+        PresetManager::sortPresets(sorted, sortMode);
+
+        for (size_t i = 0; i < sorted.size(); ++i)
+            for (size_t j = 0; j < presets.size(); ++j)
+                if (presets[j].getKey() == sorted[i].getKey())
+                    order[i] = j;
+    }
+
+    // По имени подменю стилей и папок остаются в порядке библиотеки, по жанру - по алфавиту
+    if (sortMode != PresetManager::SortMode::genre)
+    {
+        for (const auto& preset : presets)
+        {
+            if (preset.isFactory)
+                submenuFor(categories, preset.category.isNotEmpty() ? preset.category : juce::String("Other"));
+            else if (preset.folder.isNotEmpty())
+                submenuFor(folders, preset.folder);
+        }
+    }
+
+    for (const size_t i : order)
     {
         const auto& preset  = presets[i];
         const bool  current = manager.isCurrent(preset);
@@ -245,6 +275,12 @@ void PresetBar::showPresetMenu()
         menu.addItem(it.getItem());
 
     menu.addSeparator();
+
+    juce::PopupMenu sortMenu;
+    for (auto mode : { PresetManager::SortMode::library, PresetManager::SortMode::name, PresetManager::SortMode::genre })
+        sortMenu.addItem(sortMenuBase - (int) mode, PresetManager::sortModeName(mode), true, mode == sortMode);
+
+    menu.addSubMenu("Sort: " + PresetManager::sortModeName(sortMode), sortMenu);
     menu.addItem(-3, "Browse presets...");
     menu.addItem(-2, "Open presets folder");
 
@@ -259,6 +295,16 @@ void PresetBar::showPresetMenu()
                            if (result == -3)
                            {
                                safeThis->showBrowser();
+                               return;
+                           }
+
+                           if (result <= sortMenuBase && result > sortMenuBase - 3)
+                           {
+                               safeThis->manager.setSortMode((PresetManager::SortMode) (sortMenuBase - result));
+
+                               if (safeThis->browser != nullptr)
+                                   safeThis->browser->refresh();
+
                                return;
                            }
 
@@ -505,7 +551,7 @@ void PresetBar::resized()
 
     prevButton.setBounds(area.removeFromLeft(34));
     area.removeFromLeft(4);
-    nameButton->setBounds(area.removeFromLeft(320));
+    nameButton->setBounds(area.removeFromLeft(nameWidth));
     area.removeFromLeft(4);
     nextButton.setBounds(area.removeFromLeft(34));
     area.removeFromLeft(10);

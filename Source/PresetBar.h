@@ -32,10 +32,14 @@ public:
 
     void resized() override;
 
-    static constexpr int preferredWidth = 34 + 4 + 320 + 4 + 34 + 10 + 44 + 4 + 44 + 2 + 26;
+    static constexpr int nameWidth = 264;
+    static constexpr int preferredWidth = 34 + 4 + nameWidth + 4 + 34 + 10 + 44 + 4 + 44 + 2 + 26;
 
 private:
     void timerCallback() override;
+
+    // Пункты подменю Sort: sortMenuBase - (int) SortMode
+    static constexpr int sortMenuBase = -10;
 
     void showPresetMenu();
     void showBrowser();

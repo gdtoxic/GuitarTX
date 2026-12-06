@@ -18,6 +18,7 @@
 #include "DrumAssistant.h"
 #include "LooperWindow.h"
 #include "HeaderWidgets.h"
+#include "EditHistory.h"
 
 //==============================================================================
 class MainComponent : public juce::Component,
@@ -32,12 +33,14 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
 private:
     // Окно настроек звука; меню кнопки настроек (звук, масштаб интерфейса)
     void showAudioSettings();
     void showSettingsMenu();
     void applyInterfaceScale(float scale);
+    void saveUiSettings();   // масштаб интерфейса, порядок меню педалей
     void updateCpuLabel();
     void updateStatusLabel();
     void showDeviceError(const juce::String& error);
@@ -96,6 +99,15 @@ private:
     void toggleWindow(juce::Component* window, const std::function<void()>& show);
     void updateWindowButtons();
 
+    // Undo / Redo правок и Compare с сохранённым пресетом (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
+    void setupHistory();
+    void undoEdit();
+    void redoEdit();
+    void toggleCompare();
+    void runHistoryAction(const std::function<EditHistory::Result()>& action, const juce::String& verb);
+    void updateHistoryButtons();
+    bool handleShortcut(const juce::KeyPress& key);
+
     // Snapshots A/B
     void setupSnapshots();
     void selectSnapshot(int index);
@@ -151,6 +163,10 @@ private:
     };
 
     std::array<RightClickButton, 2> snapshotButtons;
+
+    IconButton undoButton    { "Undo (Ctrl+Z)", Icons::Id::undo };
+    IconButton redoButton    { "Redo (Ctrl+Y)", Icons::Id::redo };
+    IconButton compareButton { "Compare with the saved preset", Icons::Id::compare };
     juce::Label statusLabel, cpuLabel;
     float cpuDisplay = 0.0f, interfaceScale = 1.0f;
     int cpuTicks = 0;
@@ -164,6 +180,22 @@ private:
 
     PresetManager presetManager { audioEngine };
     PresetBar     presetBar     { presetManager };
+    EditHistory   history       { audioEngine };
+    int historyTicks = 0;
+
+    // Горячие клавиши: слушатель на окне верхнего уровня - срабатывает, где бы ни был фокус
+    struct ShortcutListener : public juce::KeyListener
+    {
+        std::function<bool(const juce::KeyPress&)> onKey;
+
+        bool keyPressed(const juce::KeyPress& key, juce::Component*) override
+        {
+            return onKey != nullptr && onKey(key);
+        }
+    };
+
+    ShortcutListener shortcuts;
+    juce::Component::SafePointer<juce::Component> shortcutTarget;
 
     RackComponent mainRack     { audioEngine, AudioEngine::Lane::main };
     RackComponent parallelRack { audioEngine, AudioEngine::Lane::parallel };

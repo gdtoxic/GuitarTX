@@ -59,6 +59,18 @@ public:
         favouritesOnly.onClick = [this] { applyFilter(); };
         addAndMakeVisible(favouritesOnly);
 
+        // Сортировка: порядок библиотеки / по имени / по жанру (запоминается)
+        for (auto mode : { PresetManager::SortMode::library, PresetManager::SortMode::name, PresetManager::SortMode::genre })
+            sortBox.addItem("Sort: " + PresetManager::sortModeName(mode), (int) mode + 1);
+
+        sortBox.setTooltip("Order of the list: as in the library (= Program Change numbers), by name or by genre");
+        sortBox.onChange = [this]
+        {
+            manager.setSortMode((PresetManager::SortMode) juce::jmax(0, sortBox.getSelectedId() - 1));
+            applyFilter();
+        };
+        addAndMakeVisible(sortBox);
+
         setupGroupList();
         setupPresetList();
 
@@ -99,6 +111,7 @@ public:
     void refresh()
     {
         const auto keepKey = selected() != nullptr ? selected()->getKey() : juce::String();
+        sortBox.setSelectedId((int) manager.getSortMode() + 1, juce::dontSendNotification);
 
         all = manager.getPresets();
         rebuildGroups();
@@ -116,6 +129,8 @@ public:
 
         auto top = area.removeFromTop(28);
         favouritesOnly.setBounds(top.removeFromRight(90));
+        top.removeFromRight(8);
+        sortBox.setBounds(top.removeFromRight(170));
         top.removeFromRight(8);
         searchBox.setBounds(top);
         area.removeFromTop(8);
@@ -319,9 +334,12 @@ private:
                 && PresetManager::matchesSearch(preset, query))
                 shown.push_back(preset);
 
-        // Избранное - первым, остальной порядок сохраняется
-        std::stable_partition(shown.begin(), shown.end(),
-                              [this](const PresetManager::Preset& p) { return manager.isFavourite(p); });
+        // Порядок библиотеки: избранное первым. По имени / жанру - строго по выбранному ключу
+        if (manager.getSortMode() == PresetManager::SortMode::library)
+            std::stable_partition(shown.begin(), shown.end(),
+                                  [this](const PresetManager::Preset& p) { return manager.isFavourite(p); });
+        else
+            PresetManager::sortPresets(shown, manager.getSortMode());
 
         presetList.updateContent();
         presetList.repaint();
@@ -590,6 +608,7 @@ private:
 
     juce::TextEditor   searchBox;
     juce::ToggleButton favouritesOnly;
+    juce::ComboBox     sortBox;
 
     LambdaListModel groupModel, presetModel;
     juce::ListBox   groupList, presetList;
