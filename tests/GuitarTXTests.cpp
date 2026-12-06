@@ -30,10 +30,12 @@
 #include "ListenProcessor.h"
 #include "LooperProcessor.h"
 #include "GlobalTempo.h"
+#include "EffectRegistry.h"
 #include "CompressorProcessor.h"
 #include "ModulationProcessor.h"
 #include "WahProcessor.h"
 #include "HarmonizerProcessor.h"
+#include "InputSampler.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -2597,6 +2599,27 @@ static void testNewPedals()
         const float hz = detector.detect().frequency;
         std::printf("Harmonizer: A3 -> %.1f Hz (expected 261.6), detected note %d\n", hz, harmonizer.getDetectedNote());
         CHECK(std::abs(1200.0f * std::log2(hz / 261.63f)) < 25.0f && harmonizer.getDetectedNote() == 57, "harmonizer third up");
+
+        // Низкие ноты drop-строя и смена ноты: A1 (55 Гц) -> E2 (82 Гц) - детектор ведёт обе, без октавных ошибок
+        auto tone = [sr](double hz, double seconds)
+        {
+            std::vector<float> v((size_t) (seconds * sr) / 256 * 256);
+            for (size_t i = 0; i < v.size(); ++i)
+                for (int h = 1; h <= 6; ++h)
+                    v[i] += (float) (0.3 / h * std::sin(2.0 * juce::MathConstants<double>::pi * hz * h * (double) i / sr));
+            return v;
+        };
+
+        HarmonizerProcessor low;
+        runEffect(low, tone(55.0, 0.6), { { "voice1", 6.0f }, { "mix", 100.0f } });
+        const int lowNote = low.getDetectedNote();
+        auto two = tone(55.0, 0.6);
+        const auto e2 = tone(82.41, 0.6);
+        two.insert(two.end(), e2.begin(), e2.end());
+        HarmonizerProcessor change;
+        runEffect(change, two, { { "voice1", 6.0f }, { "mix", 100.0f } });
+        std::printf("Harmonizer: A1 -> note %d (33), A1 then E2 -> note %d (40)\n", lowNote, change.getDetectedNote());
+        CHECK(lowNote == 33 && change.getDetectedNote() == 40, "harmonizer low notes");
     }
 
     // 5. Кабинет: позиция микрофона темнее к краю, расстояние убирает низ; IR B смешивается с моделью
@@ -2681,6 +2704,386 @@ static void testNewPedals()
     }
 }
 
+//==============================================================================
+// Стресс всех эффектов: крайние значения каждого параметра и "кручение ручек" во время игры.
+// Ловит NaN / Inf, перегруз, щелчки (одиночные выбросы второй разности) и всплески времени обработки
+struct StressResult
+{
+    bool finite = true;
+    float peak = 0.0f;
+    double clickRatio = 0.0;   // макс. |d2| к локальному RMS(d2)
+    double clickAt = 0.0;      // секунда
+    double avgBlockUs = 0.0, maxBlockUs = 0.0;
+};
+
+static StressResult stressRun(EffectBase& effect, const std::vector<float>& input, int block, bool automate, juce::int64 seed,
+                              std::vector<double>* blockTimes = nullptr)
+{
+    const double sr = 48000.0;
+    effect.setPlayConfigDetails(2, 2, sr, block);
+    effect.prepareToPlay(sr, block);
+
+    juce::AudioBuffer<float> buf(2, block);
+    juce::MidiBuffer midi;
+    juce::Random random(seed);
+    std::vector<float> out(input.size(), 0.0f);
+    auto& params = effect.getParameters();
+    StressResult r;
+    double total = 0.0;
+    int blocks = 0;
+
+    for (size_t start = 0; start + (size_t) block <= input.size(); start += (size_t) block)
+    {
+        // Каждые ~50 мс одна случайная ручка плавно не двигается, а прыгает - как резкий поворот или MIDI
+        if (automate && blocks % juce::jmax(1, 2400 / block) == 0 && ! params.isEmpty())
+        {
+            auto* p = params[random.nextInt(params.size())];
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
+                if (ranged->getParameterID() != EffectBase::enabledParameterId)
+                    ranged->setValueNotifyingHost(random.nextFloat());
+        }
+
+        for (int k = 0; k < block; ++k)
+            for (int ch = 0; ch < 2; ++ch)
+                buf.setSample(ch, k, input[start + (size_t) k]);
+
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        effect.processBlock(buf, midi);
+        const double us = juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - t0) * 1.0e6;
+        total += us;
+        r.maxBlockUs = std::max(r.maxBlockUs, us);
+        if (blockTimes != nullptr)
+            blockTimes->push_back(us);
+        ++blocks;
+
+        for (int k = 0; k < block; ++k)
+        {
+            const float v = buf.getSample(0, k);
+            r.finite = r.finite && std::isfinite(v);
+            r.peak = std::max(r.peak, std::abs(v));
+            out[start + (size_t) k] = std::isfinite(v) ? v : 0.0f;
+        }
+    }
+
+    r.avgBlockUs = total / juce::jmax(1, blocks);
+
+    // Щелчок: |d2| много больше, чем RMS(d2) вокруг (окно 20 мс), и не тише -40 дБ
+    std::vector<double> d2(out.size(), 0.0);
+    for (size_t i = 2; i < out.size(); ++i)
+        d2[i] = (double) out[i] - 2.0 * out[i - 1] + out[i - 2];
+
+    const size_t window = 960;
+    double sum = 0.0;
+    std::vector<double> prefix(d2.size() + 1, 0.0);
+    for (size_t i = 0; i < d2.size(); ++i) prefix[i + 1] = prefix[i] + d2[i] * d2[i];
+    juce::ignoreUnused(sum);
+
+    for (size_t i = window + 4800; i + window < d2.size(); ++i)
+    {
+        const double rms = std::sqrt((prefix[i + window] - prefix[i - window]) / (2.0 * window)) + 1.0e-7;
+        const double ratio = std::abs(d2[i]) / rms;
+
+        if (std::abs(d2[i]) > 0.01 && ratio > r.clickRatio)
+        {
+            r.clickRatio = ratio;
+            r.clickAt = (double) i / sr;
+        }
+    }
+
+    return r;
+}
+
+// Плавное "кручение" одного параметра от минимума к максимуму шагами 1/127 (как MIDI CC / экспрессия)
+// toggle = false: плавный проход min -> max; true: резкие прыжки 15 % <-> 85 % каждые 100 мс (как MIDI / снапшот)
+static StressResult sweepRun(EffectBase& effect, const juce::String& parameterId, const std::vector<float>& input, int block,
+                             bool toggle = false)
+{
+    const double sr = 48000.0;
+    effect.setPlayConfigDetails(2, 2, sr, block);
+    effect.prepareToPlay(sr, block);
+    auto* parameter = effect.getValueTreeState().getParameter(parameterId);
+
+    juce::AudioBuffer<float> buf(2, block);
+    juce::MidiBuffer midi;
+    std::vector<float> out(input.size(), 0.0f);
+    StressResult r;
+    const size_t blocks = input.size() / (size_t) block;
+
+    for (size_t b = 0; b < blocks; ++b)
+    {
+        const float position = toggle ? ((b / (size_t) juce::jmax(1, 4800 / block)) % 2 == 1 ? 0.85f : 0.15f)
+                                      : juce::jlimit(0.0f, 1.0f, (float) b / (float) (blocks * 3 / 4));
+        parameter->setValueNotifyingHost(std::round(position * 127.0f) / 127.0f);
+
+        for (int k = 0; k < block; ++k)
+            for (int ch = 0; ch < 2; ++ch)
+                buf.setSample(ch, k, input[b * (size_t) block + (size_t) k]);
+
+        effect.processBlock(buf, midi);
+
+        for (int k = 0; k < block; ++k)
+        {
+            const float v = buf.getSample(0, k);
+            r.finite = r.finite && std::isfinite(v);
+            r.peak = std::max(r.peak, std::abs(v));
+            out[b * (size_t) block + (size_t) k] = std::isfinite(v) ? v : 0.0f;
+        }
+    }
+
+    std::vector<double> prefix(out.size() + 1, 0.0), d2(out.size(), 0.0);
+    for (size_t i = 2; i < out.size(); ++i) d2[i] = (double) out[i] - 2.0 * out[i - 1] + out[i - 2];
+    for (size_t i = 0; i < d2.size(); ++i) prefix[i + 1] = prefix[i] + d2[i] * d2[i];
+
+    const size_t window = 960;
+    for (size_t i = window + 4800; i + window < d2.size(); ++i)
+    {
+        const double rms = std::sqrt((prefix[i + window] - prefix[i - window]) / (2.0 * window)) + 1.0e-7;
+        if (std::abs(d2[i]) > 0.005 && std::abs(d2[i]) / rms > r.clickRatio)
+        {
+            r.clickRatio = std::abs(d2[i]) / rms;
+            r.clickAt = (double) i / sr;
+        }
+    }
+
+    return r;
+}
+
+static void testStressAllEffects()
+{
+    const double sr = 48000.0;
+
+    // Живой рифф (Karplus-Strong), пик -6 дБ, плюс тишина (хвосты, денормалы)
+    auto riff = synthLiveRiff(120.0, 4, "X.xxX.xhx.xxC--.", 3, 10.0, 0.002f, 77).audio;
+    riff.resize(riff.size() + (size_t) sr, 0.0f);
+    float inPeak = 0.0f;
+    for (auto v : riff) inPeak = std::max(inPeak, std::abs(v));
+    for (auto& v : riff) v *= 0.5f / inPeak;
+
+    std::printf("\nStress: default / random knob jumps (peak dB, click ratio) | CPU avg / worst-of-best max us, block 64 (budget 1333)\n");
+
+    for (const auto& descriptor : EffectRegistry::getAll())
+    {
+        auto base = descriptor.create();
+        const auto reference = stressRun(*base, riff, 256, false, 1);
+
+        auto jumpy = descriptor.create();
+        const auto jumps = stressRun(*jumpy, riff, 256, true, 5);
+
+        // Один и тот же прогон 5 раз: для каждого блока - лучшее время (шум планировщика отсеивается),
+        // худший блок из этих лучших - настоящий пик нагрузки эффекта
+        double avg = 1.0e9;
+        std::vector<double> bestPerBlock;
+        for (int rep = 0; rep < 5; ++rep)
+        {
+            auto timed = descriptor.create();
+            std::vector<double> times;
+            const auto t = stressRun(*timed, riff, 64, true, 7, &times);
+            avg = std::min(avg, t.avgBlockUs);
+
+            if (bestPerBlock.empty())
+                bestPerBlock = times;
+            else
+                for (size_t b = 0; b < std::min(times.size(), bestPerBlock.size()); ++b)
+                    bestPerBlock[b] = std::min(bestPerBlock[b], times[b]);
+        }
+        const double worst = bestPerBlock.empty() ? 0.0 : *std::max_element(bestPerBlock.begin(), bestPerBlock.end());
+
+        std::printf("  %-11s ref %+5.1f dB click %5.1f | jumps %+5.1f dB click %5.1f @%.2fs | cpu %6.1f / %7.1f us%s\n",
+                    descriptor.typeId.toRawUTF8(), 20.0 * std::log10(reference.peak + 1e-9), reference.clickRatio,
+                    20.0 * std::log10(jumps.peak + 1e-9), jumps.clickRatio, jumps.clickAt, avg, worst,
+                    reference.finite && jumps.finite ? "" : "  NaN!");
+        CHECK(reference.finite && jumps.finite, "%s: NaN / Inf", descriptor.typeId.toRawUTF8());
+
+        // Каждый параметр: плавный проход min -> max и крайние значения
+        for (auto* p : base->getParameters())
+        {
+            auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p);
+            if (ranged == nullptr || ranged->getParameterID() == EffectBase::enabledParameterId)
+                continue;
+
+            auto swept = descriptor.create();
+            const auto sweep = sweepRun(*swept, ranged->getParameterID(), riff, 256);
+            auto toggled = descriptor.create();
+            const auto jump = sweepRun(*toggled, ranged->getParameterID(), riff, 256, true);
+
+            float extremePeak = 0.0f;
+            bool extremeFinite = true;
+            for (const float value : { 0.0f, 1.0f })
+            {
+                auto effect = descriptor.create();
+                effect->getValueTreeState().getParameter(ranged->getParameterID())->setValueNotifyingHost(value);
+                const auto r = stressRun(*effect, riff, 256, false, 3);
+                extremePeak = std::max(extremePeak, r.peak);
+                extremeFinite = extremeFinite && r.finite;
+            }
+
+            const double sweepDb = 20.0 * std::log10(sweep.peak + 1e-9), extremeDb = 20.0 * std::log10(extremePeak + 1e-9);
+            const double clickLimit = std::max(25.0, reference.clickRatio * 1.6);
+            const bool clicky = sweep.clickRatio > clickLimit || jump.clickRatio > clickLimit;
+
+            if (clicky || extremeDb > 6.0 || ! sweep.finite || ! extremeFinite)
+                std::printf("     !! %-10s sweep click %5.1f @%.2fs peak %+5.1f | jump click %5.1f @%.2fs | extreme peak %+5.1f dB%s\n",
+                            ranged->getParameterID().toRawUTF8(), sweep.clickRatio, sweep.clickAt, sweepDb,
+                            jump.clickRatio, jump.clickAt, extremeDb, sweep.finite && extremeFinite ? "" : "  NaN!");
+
+            CHECK(sweep.finite && extremeFinite, "%s %s: NaN / Inf", descriptor.typeId.toRawUTF8(), ranged->getParameterID().toRawUTF8());
+        }
+    }
+}
+
+// Сэмплер на входе: щипок запускает сэмпл, высота - по сыгранной ноте, гитара не слышна
+static void testInputSampler()
+{
+    const double sr = 48000.0;
+    const int block = 128;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("guitartx_sampler_test.wav");
+    file.deleteFile();
+
+    // Сэмпл: A3 (220 Гц) с гармониками и затуханием, 44.1 кГц
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(44100.0).withNumChannels(1).withBitsPerSample(24));
+        juce::AudioBuffer<float> data(1, 44100);
+        for (int i = 0; i < data.getNumSamples(); ++i)
+        {
+            const double t = i / 44100.0;
+            float v = 0.0f;
+            for (int h = 1; h <= 4; ++h)
+                v += (float) (0.3 / h * std::sin(juce::MathConstants<double>::twoPi * 220.0 * h * t));
+            data.setSample(0, i, v * (float) std::exp(-2.0 * t));
+        }
+        writer->writeFromAudioSampleBuffer(data, 0, data.getNumSamples());
+    }
+
+    InputSampler sampler;
+    juce::String error;
+    CHECK(sampler.load(file, error), "sampler load: %s", error.toRawUTF8());
+    std::printf("Sampler: root detected %d (57 = A3), %.2f s\n", sampler.getDetectedRoot(), sampler.getSampleSeconds());
+    CHECK(sampler.getDetectedRoot() == 57, "sampler root note");
+
+    // Гитара: щипки E2 (0.1 с) и A2 (0.6 с), Karplus-Strong
+    std::vector<float> guitar((size_t) (1.2 * sr), 0.0f);
+    juce::Random random(3);
+    auto pluck = [&](double start, double hz)
+    {
+        const int period = (int) std::lround(sr / hz);
+        std::vector<float> ks((size_t) period);
+        for (auto& v : ks) v = random.nextFloat() * 2.0f - 1.0f;
+        int idx = 0;
+        for (size_t i = (size_t) (start * sr); i < guitar.size(); ++i)
+        {
+            const int next = (idx + 1) % period;
+            const float y = ks[(size_t) idx];
+            ks[(size_t) idx] = 0.996f * 0.5f * (ks[(size_t) idx] + ks[(size_t) next]);
+            idx = next;
+            guitar[i] = 0.4f * y;   // новая нота заменяет старую, как на одной струне
+        }
+    };
+    pluck(0.1, 82.41);
+    pluck(0.6, 110.0);
+
+    auto run = [&](InputSampler& s)
+    {
+        s.setPlayConfigDetails(2, 2, sr, block);
+        s.prepareToPlay(sr, block);
+        std::vector<float> out(guitar.size(), 0.0f);
+        juce::AudioBuffer<float> buf(2, block);
+        juce::MidiBuffer midi;
+
+        for (size_t start = 0; start + (size_t) block <= guitar.size(); start += (size_t) block)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int k = 0; k < block; ++k)
+                    buf.setSample(ch, k, guitar[start + (size_t) k]);
+
+            s.processBlock(buf, midi);
+
+            for (int k = 0; k < block; ++k)
+                out[start + (size_t) k] = buf.getSample(0, k);
+        }
+        return out;
+    };
+
+    auto pitchAt = [sr](const std::vector<float>& out, double from)
+    {
+        PitchDetector detector;
+        detector.prepare(sr);
+        detector.push(out.data() + (size_t) (from * sr), 8192);
+        return detector.detect().frequency;
+    };
+
+    sampler.setEnabled(true);
+    const auto out = run(sampler);
+
+    // Задержка до звука после первого щипка
+    size_t first = (size_t) (0.1 * sr);
+    while (first < out.size() && std::abs(out[first]) < 1.0e-3f)
+        ++first;
+    const double latencyMs = 1000.0 * ((double) first / sr - 0.1);
+
+    const float hz1 = pitchAt(out, 0.2), hz2 = pitchAt(out, 0.7);
+    std::printf("Sampler: %d triggers, last note %d, latency %.1f ms, E2 -> %.1f Hz (82.4), A2 -> %.1f Hz (110)\n",
+                sampler.getTriggerCount(), sampler.getLastNote(), latencyMs, hz1, hz2);
+    CHECK(sampler.getTriggerCount() == 2 && sampler.getLastNote() == 45, "sampler triggers");
+    CHECK(std::abs(1200.0f * std::log2(hz1 / 82.41f)) < 30.0f && std::abs(1200.0f * std::log2(hz2 / 110.0f)) < 30.0f,
+          "sampler follows the played note");
+    CHECK(latencyMs > 0.0 && latencyMs < 45.0, "sampler latency %.1f ms", latencyMs);
+
+    // Follow pitch выключен - сэмпл в своей высоте
+    InputSampler fixedPitch;
+    fixedPitch.load(file, error);
+    fixedPitch.setFollowPitch(false);
+    fixedPitch.setEnabled(true);
+    const auto fixedOut = run(fixedPitch);
+    const float hzFixed = pitchAt(fixedOut, 0.2);
+    std::printf("Sampler fixed pitch: %d triggers, %.1f Hz (220)\n", fixedPitch.getTriggerCount(), hzFixed);
+    CHECK(fixedPitch.getTriggerCount() == 2 && std::abs(1200.0f * std::log2(hzFixed / 220.0f)) < 30.0f, "sampler fixed pitch");
+
+    // Выключен - гитара как есть
+    InputSampler off;
+    off.load(file, error);
+    off.setEnabled(false);
+    const auto offOut = run(off);
+    float diff = 0.0f;
+    for (size_t i = 0; i < offOut.size() - (size_t) block; ++i)
+        diff = std::max(diff, std::abs(offOut[i] - guitar[i]));
+    CHECK(diff < 1.0e-6f && off.getTriggerCount() == 0, "sampler off: guitar passes (%.6f)", diff);
+
+    file.deleteFile();
+}
+
+// THD компрессора на низкой ноте при самых быстрых attack / release: усиление не должно "дрожать" с волной
+static void testCompressorDistortion()
+{
+    for (float release : { 10.0f, 40.0f, 150.0f })
+    {
+        CompressorProcessor comp;
+        const auto in = sineSignal(82.41, 1.0, 0.5f);
+        const auto out = runEffect(comp, in, { { "threshold", -40.0f }, { "ratio", 10.0f }, { "attack", 0.1f },
+                                               { "release", release }, { "makeup", 0.0f } });
+        double fundamental = 0.0, harmonics = 0.0;
+
+        for (int h = 1; h <= 10; ++h)
+        {
+            double re = 0.0, im = 0.0;
+
+            for (size_t i = out.size() / 2; i < out.size(); ++i)
+            {
+                const double phase = juce::MathConstants<double>::twoPi * 82.41 * h * (double) i / 48000.0;
+                re += out[i] * std::cos(phase);
+                im += out[i] * std::sin(phase);
+            }
+
+            (h == 1 ? fundamental : harmonics) += re * re + im * im;
+        }
+
+        const double thd = 100.0 * std::sqrt(harmonics / juce::jmax(1.0e-12, fundamental));
+        std::printf("Compressor THD at 82 Hz, release %4.0f ms: %.2f %%\n", release, thd);
+        CHECK(thd < 2.0, "compressor THD %.2f %% at release %.0f ms", thd, release);
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -2727,5 +3130,11 @@ int main()
     stage("testNewPedals");
     testNewPedals();
     std::printf(failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
+    stage("testInputSampler");
+    testInputSampler();
+    stage("testCompressorDistortion");
+    testCompressorDistortion();
+    stage("testStressAllEffects");
+    testStressAllEffects();
     return failures == 0 ? 0 : 1;
 }

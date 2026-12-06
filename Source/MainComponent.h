@@ -70,6 +70,14 @@ private:
     void chooseReampFile();
     void updateRecordButton();
 
+    // Сэмплер на входе: гитара запускает сэмпл на высоте сыгранной ноты
+    void setupSampler();
+    void saveSamplerSettings();
+    void showSamplerMenu();
+    void chooseSample();
+    void toggleSampler();
+    void updateSamplerDisplay();
+
     // Драм-машина
     void setupDrums();
     void showDrumWindow();
@@ -117,7 +125,7 @@ private:
     IconButton tunerButton { "Tuner (Esc to close)", Icons::Id::tuner };
     IconButton midiButton  { "MIDI: pedals, footswitches, program change", Icons::Id::midi };
     StageStrip stage;
-    std::unique_ptr<juce::FileChooser> reampChooser;
+    std::unique_ptr<juce::FileChooser> reampChooser, sampleChooser;
 
     // Кнопка с отдельной реакцией на правый клик (меню вместо нажатия)
     struct RightClickButton : public juce::TextButton

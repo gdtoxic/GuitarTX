@@ -104,6 +104,7 @@ void AudioEngine::createGraph()
     recorderInNode  = graph.addNode(recorder.createInputNode(),  std::nullopt, UpdateKind::none);
     recorderOutNode = graph.addNode(recorder.createOutputNode(), std::nullopt, UpdateKind::none);
 
+    sampler  = addFixedNode(std::make_unique<InputSampler>(),           samplerNode);
     meterIn  = addFixedNode(std::make_unique<MeterProcessor>("MeterIn"),  meterInNode);
     tuner    = addFixedNode(std::make_unique<TunerProcessor>(),           tunerNode);
     gain     = addFixedNode(std::make_unique<GainProcessor>(),            gainNode);
@@ -128,8 +129,9 @@ void AudioEngine::rebuildConnections()
         graph.removeConnection(connection, UpdateKind::none);
 
     std::vector<Node::Ptr> chain;
-    chain.reserve(rack.size() + 12);
+    chain.reserve(rack.size() + 13);
 
+    chain.push_back(samplerNode);       // сэмплер: вместо гитары звучит сэмпл на высоте сыгранной ноты
     chain.push_back(recorderInNode);
     chain.push_back(listenNode);
     chain.push_back(meterInNode);
