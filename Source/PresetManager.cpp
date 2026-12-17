@@ -63,7 +63,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f }, { "mode", 2.0f }, { "decay", 3.0f },
                                                  { "predelay", 40.0f }, { "mix", 16.0f }, { "duck", 6.0f } },
-                  false, { { EffectBase::enabledParameterId, 1.0f } } } } },
+                  false, { { EffectBase::enabledParameterId, 1.0f } } } },
+              { { "level", -3.5f } } },
 
             { "Doom 808", "Doom",
               { { NoiseGateProcessor::typeId,  { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 60.0f } } },
@@ -78,7 +79,8 @@ namespace
                                                  { "mid2Freq", 1800.0f }, { "mid2Gain", 2.5f }, { "highcut", 8500.0f } } },
                 { SubProcessor::typeId,        { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -8.0f },
                                                  { "drive", 40.0f }, { "tone", 110.0f }, { "punch", 4.0f },
-                                                 { "decay", 450.0f }, { "threshold", -52.0f } }, true } } },
+                                                 { "decay", 450.0f }, { "threshold", -52.0f } }, true } },
+              { { "level", -2.0f } } },
 
             { "Doom Chaos", "Doom",
               { { NoiseGateProcessor::typeId,  { { "threshold", -52.0f }, { "hold", 30.0f }, { "release", 50.0f } } },
@@ -95,7 +97,8 @@ namespace
                                                  { "decay", 250.0f }, { "threshold", -50.0f } }, true },
                 { ChaosProcessor::typeId,      { { "fuzz", 40.0f }, { "bits", 6.0f }, { "rate", 6.0f },
                                                  { "ring", 180.0f }, { "ringMix", 40.0f }, { "gate", -38.0f },
-                                                 { "level", -22.0f } }, true } } },
+                                                 { "level", -22.0f } }, true } },
+              { { "level", -2.5f } } },
 
             // Сухой лид с короткой пластиной; B: + дилей
             { "Doom Lead", "Doom",
@@ -112,7 +115,8 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f }, { "time", 400.0f },
                                                  { "feedback", 30.0f }, { "mix", 20.0f }, { "duck", 12.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.6f }, { "mix", 12.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.6f }, { "mix", 12.0f }, { "duck", 4.0f } } } },
+              { { "level", -4.5f } } },
 
             // Октавный делитель под гитарой: вес "BFG"-риффов; B: каждый удар ныряет на октаву
             { "Doom Divider", "Doom",
@@ -131,7 +135,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 2.0f }, { "octave", -1.0f }, { "level", -13.0f },
                                                  { "drive", 70.0f }, { "tone", 140.0f }, { "punch", 0.0f },
                                                  { "decay", 200.0f }, { "threshold", -50.0f }, { "glide", 0.0f } }, true } },
-              { { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f },
+              { { "level", -3.0f }, { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f },
                 { "makeup", 3.0f } } },
 
             // Лид + металлический ring-скрим поверх, ping-pong и зал
@@ -149,7 +153,8 @@ namespace
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 2.5f }, { "mix", 15.0f }, { "duck", 4.0f } } },
                 { ChaosProcessor::typeId,      { { "fuzz", 30.0f }, { "bits", 10.0f }, { "rate", 2.0f },
                                                  { "ring", 880.0f }, { "ringMix", 60.0f }, { "gate", -46.0f },
-                                                 { "level", -26.0f } }, true } } },
+                                                 { "level", -26.0f } }, true } },
+              { { "level", -4.5f } } },
 
             // Рыхлый, жирный фузз-слидж; B: октава вниз в смеси - ещё тяжелее
             { "Sludge Fuzz", "Doom",
@@ -165,7 +170,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 30.0f }, { "lowFreq", 70.0f }, { "lowGain", 4.0f },
                                                  { "mid1Freq", 250.0f }, { "mid1Gain", -3.0f },
                                                  { "highFreq", 4000.0f }, { "highGain", -2.0f }, { "highcut", 7500.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 10.0f } } } },
+              { { "level", -2.5f } } },
 
             // Стена дрона: без гейта, длинный саб на 2 октавы ниже, тёмный зал; B: Freeze держит аккорд
             { "Drone Wall", "Doom",
@@ -182,7 +188,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 0.0f }, { "octave", -2.0f }, { "level", -14.0f },
                                                  { "drive", 20.0f }, { "tone", 80.0f }, { "punch", 0.0f },
                                                  { "decay", 1500.0f }, { "threshold", -60.0f }, { "glide", 120.0f } }, true } },
-              { { "threshold", -24.0f }, { "ratio", 2.5f }, { "attack", 30.0f }, { "release", 400.0f },
+              { { "level", 1.0f }, { "threshold", -24.0f }, { "ratio", 2.5f }, { "attack", 30.0f }, { "release", 400.0f },
                 { "makeup", 4.0f } } },
 
             // Октава вниз в смеси ДО дисторшна: одна гитара звучит как гитара + бас
@@ -196,7 +202,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { EqProcessor::typeId,         { { "lowcut", 35.0f }, { "lowFreq", 90.0f }, { "lowGain", 2.0f },
                                                  { "mid1Freq", 300.0f }, { "mid1Gain", -3.0f },
-                                                 { "mid2Freq", 1800.0f }, { "mid2Gain", 2.0f }, { "highcut", 8500.0f } } } } },
+                                                 { "mid2Freq", 1800.0f }, { "mid2Gain", 2.0f }, { "highcut", 8500.0f } } } },
+              { { "level", -3.0f } } },
 
             // Каждый удар "ныряет" на октаву вниз - фирменный pitch-drop; B: наоборот, подъём к ноте
             { "Pitch Drop Hits", "Doom",
@@ -210,7 +217,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { EqProcessor::typeId,         { { "lowcut", 35.0f }, { "lowFreq", 90.0f }, { "lowGain", 3.0f },
                                                  { "mid1Freq", 300.0f }, { "mid1Gain", -3.0f },
-                                                 { "mid2Freq", 1800.0f }, { "mid2Gain", 2.0f }, { "highcut", 8500.0f } } } } },
+                                                 { "mid2Freq", 1800.0f }, { "mid2Gain", 2.0f }, { "highcut", 8500.0f } } } },
+              { { "level", -3.5f } } },
 
             // Лид Doom с длинным залом и повторами, которые не мешают нотам
             // Дум-рифф; B: Freeze держит последний аккорд дроном под риффом
@@ -226,7 +234,8 @@ namespace
                                                  { "mid2Freq", 2200.0f }, { "mid2Gain", 2.0f }, { "highcut", 9000.0f } } },
                 { GlitchProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 2.0f }, { "mix", 65.0f }, { "fade", 600.0f }, { "tone", 4500.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.5f }, { "predelay", 30.0f }, { "mix", 14.0f }, { "duck", 6.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.5f }, { "predelay", 30.0f }, { "mix", 14.0f }, { "duck", 6.0f } } } },
+              { { "level", -3.5f } } },
             { "Doom Hall Lead", "Doom",
               { { NoiseGateProcessor::typeId, { { "threshold", -62.0f }, { "release", 150.0f } } },
                 { CompressorProcessor::typeId, { { "threshold", -28.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 160.0f }, { "makeup", 4.0f } } },
@@ -235,7 +244,8 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 100.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 3.0f }, { "mid1Q", 0.8f }, { "mid2Freq", 2500.0f }, { "mid2Gain", 1.5f }, { "highcut", 8000.0f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 420.0f }, { "feedback", 30.0f }, { "mix", 22.0f }, { "tone", 5000.0f }, { "lowcut", 250.0f }, { "mod", 10.0f }, { "duck", 12.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.5f }, { "predelay", 40.0f }, { "size", 60.0f }, { "damping", 6000.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 20.0f }, { "duck", 6.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.5f }, { "predelay", 40.0f }, { "size", 60.0f }, { "damping", 6000.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 20.0f }, { "duck", 6.0f } } } },
+              { { "level", -4.5f } } },
 
             // ===== Metal =======================================================
             // Тугой чаг; B: соло - delay + пластина
@@ -257,7 +267,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "decay", 2.0f },
                                                  { "mix", 15.0f }, { "duck", 6.0f } },
-                  false, { { EffectBase::enabledParameterId, 1.0f } } } } },
+                  false, { { EffectBase::enabledParameterId, 1.0f } } } },
+              { { "level", -5.0f } } },
 
             // Современный djent: очень тугой низ, буст, плотная компрессия; B: + октава вниз ("thall")
             { "Djent Tight", "Metal",
@@ -276,7 +287,7 @@ namespace
                                                  { "mid2Freq", 1600.0f }, { "mid2Gain", 3.0f }, { "mid2Q", 1.2f },
                                                  { "highFreq", 4500.0f }, { "highGain", 2.0f }, { "highcut", 12000.0f } },
                   false, { { "lowcut", 60.0f }, { "lowGain", 0.0f }, { "level", 1.0f } } } },
-              { { "threshold", -20.0f }, { "ratio", 5.0f }, { "attack", 3.0f }, { "release", 60.0f },
+              { { "level", -4.0f }, { "threshold", -20.0f }, { "ratio", 5.0f }, { "attack", 3.0f }, { "release", 60.0f },
                 { "makeup", 5.0f } } },
 
             // Лид с октавой вверх: "визг" поверх ноты; B: две октавы
@@ -293,7 +304,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 100.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 3.0f },
                                                  { "mid1Q", 0.8f }, { "highcut", 8000.0f } } },
                 { DelayProcessor::typeId,      { { "time", 400.0f }, { "feedback", 30.0f }, { "mix", 18.0f }, { "duck", 10.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.0f }, { "mix", 14.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.0f }, { "mix", 14.0f }, { "duck", 4.0f } } } },
+              { { "level", -3.5f } } },
 
             // Трэш 80-х/90-х: буст + скупые средние, очень тугой низ; B: соло
             { "Thrash Rhythm", "Metal",
@@ -308,7 +320,8 @@ namespace
                 { DelayProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "time", 380.0f }, { "feedback", 28.0f }, { "mix", 16.0f }, { "duck", 10.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "decay", 1.8f }, { "mix", 14.0f }, { "duck", 6.0f } },
-                  false, { { EffectBase::enabledParameterId, 1.0f } } } } },
+                  false, { { EffectBase::enabledParameterId, 1.0f } } } },
+              { { "level", -3.5f } } },
 
             // Классический хэви: меньше гейна, больше средних, комната; B: соло с лентой
             { "Classic Heavy", "Metal",
@@ -320,7 +333,8 @@ namespace
                 { EqProcessor::typeId, { { "lowcut", 80.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", 2.0f }, { "mid1Q", 0.8f }, { "highcut", 9000.0f } } },
                 { DelayProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 400.0f }, { "feedback", 30.0f }, { "mix", 18.0f }, { "duck", 8.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 1.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 12.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 1.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 12.0f }, { "duck", 0.0f } } } },
+              { { "level", -5.0f } } },
 
             // Брейкдаун: тугой чаг + саб под каждый удар; B: каждый удар ещё и ныряет на октаву
             { "Metalcore Breakdown", "Metal",
@@ -332,7 +346,7 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 60.0f }, { "lowFreq", 120.0f }, { "lowGain", 0.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 1.2f }, { "mid2Freq", 2500.0f }, { "mid2Gain", 1.5f }, { "highcut", 9000.0f } } },
                 { SubProcessor::typeId, { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -14.0f }, { "drive", 30.0f }, { "tone", 110.0f }, { "punch", 6.0f }, { "decay", 400.0f }, { "threshold", -48.0f }, { "glide", 15.0f } }, true } },
-              { { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 120.0f }, { "makeup", 4.0f } } },
+              { { "level", -2.5f }, { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 120.0f }, { "makeup", 4.0f } } },
 
             // Современный лид: ровный сустейн, дилей приглушается, пока играешь
             { "Modern Lead", "Metal",
@@ -343,7 +357,8 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 100.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 2.5f }, { "mid1Q", 0.8f }, { "mid2Freq", 2500.0f }, { "mid2Gain", 2.0f }, { "highcut", 8500.0f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 420.0f }, { "feedback", 30.0f }, { "mix", 22.0f }, { "tone", 6000.0f }, { "lowcut", 250.0f }, { "mod", 0.0f }, { "duck", 12.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 2.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 200.0f }, { "mod", 30.0f }, { "mix", 15.0f }, { "duck", 6.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 2.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 200.0f }, { "mod", 30.0f }, { "mix", 15.0f }, { "duck", 6.0f } } } },
+              { { "level", -4.5f } } },
 
             // Соло: повторы гуляют по стерео, большой зал
             { "Solo Ping-Pong Hall", "Metal",
@@ -354,7 +369,8 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 110.0f }, { "mid1Freq", 900.0f }, { "mid1Gain", 3.0f }, { "mid1Q", 0.8f }, { "highcut", 8000.0f } } },
                 { DelayProcessor::typeId, { { "mode", 2.0f }, { "time", 380.0f }, { "feedback", 35.0f }, { "mix", 25.0f }, { "tone", 5500.0f }, { "lowcut", 250.0f }, { "mod", 10.0f }, { "duck", 10.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.0f }, { "predelay", 40.0f }, { "size", 60.0f }, { "damping", 6500.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 22.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 3.0f }, { "predelay", 40.0f }, { "size", 60.0f }, { "damping", 6500.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 22.0f }, { "duck", 4.0f } } } },
+              { { "level", -4.0f } } },
 
             // ===== Nu-Metal ====================================================
             // Ню-метал: глубокий вырез средних, жирный низ, резкий гейт; B: whammy-визг поверх
@@ -366,7 +382,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f }, { "level", 2.0f } } },
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 50.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "mid2Freq", 3000.0f }, { "mid2Gain", 2.0f }, { "highcut", 10000.0f } } } },
-              { { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 120.0f }, { "makeup", 4.0f } } },
+              { { "level", -4.0f }, { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 120.0f }, { "makeup", 4.0f } } },
 
             // Семиструнка: ещё больше выреза и низа, плотная компрессия; B: + октава вниз
             { "Scooped 7-String", "Nu-Metal",
@@ -377,7 +393,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f }, { "level", 2.0f } } },
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 45.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "highFreq", 7000.0f }, { "highGain", 1.0f }, { "highcut", 10000.0f } } } },
-              { { "threshold", -22.0f }, { "ratio", 5.0f }, { "attack", 8.0f }, { "release", 100.0f }, { "makeup", 5.0f } } },
+              { { "level", -3.0f }, { "threshold", -22.0f }, { "ratio", 5.0f }, { "attack", 8.0f }, { "release", 100.0f }, { "makeup", 5.0f } } },
 
             // Визг на октаву вверх поверх риффа (whammy конца 90-х); B: визг ходит треугольником +12 -> 0
             { "Whammy Squeal", "Nu-Metal",
@@ -386,7 +402,8 @@ namespace
                 { PitchProcessor::typeId, { { "shift", 12.0f }, { "mode", 0.0f }, { "mix", 40.0f }, { "tone", 6500.0f }, { "level", 0.0f }, { "time", 250.0f }, { "sens", -45.0f } },
                   false, { { "lfo", 2.0f }, { "lfoRate", 1.0f }, { "lfoDepth", -12.0f }, { "retrig", 1.0f } } },
                 { CabinetProcessor::typeId, {  } },
-                { EqProcessor::typeId, { { "lowcut", 50.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "mid2Freq", 3000.0f }, { "mid2Gain", 1.5f }, { "highcut", 10000.0f } } } } },
+                { EqProcessor::typeId, { { "lowcut", 50.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "mid2Freq", 3000.0f }, { "mid2Gain", 1.5f }, { "highcut", 10000.0f } } } },
+              { { "level", -4.0f } } },
 
             // Строй ниже на кварту без перестройки гитары (E -> B)
             { "Virtual Drop -5", "Nu-Metal",
@@ -395,7 +412,8 @@ namespace
                 { OverdriveProcessor::typeId, { { "drive", 0.0f }, { "tone", 85.0f }, { "level", 3.0f } } },
                 { DistortionProcessor::typeId, { { "gain", 42.0f }, { "tight", 170.0f }, { "bass", 5.0f }, { "mid", -8.0f }, { "treble", 3.0f }, { "presence", 4.0f }, { "level", -13.5f } } },
                 { CabinetProcessor::typeId, {  } },
-                { EqProcessor::typeId, { { "lowcut", 45.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "mid2Freq", 3000.0f }, { "mid2Gain", 2.0f }, { "highcut", 10000.0f } } } } },
+                { EqProcessor::typeId, { { "lowcut", 45.0f }, { "lowFreq", 80.0f }, { "lowGain", 3.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 0.9f }, { "mid2Freq", 3000.0f }, { "mid2Gain", 2.0f }, { "highcut", 10000.0f } } } },
+              { { "level", -4.0f } } },
 
             // Чистый куплет с хорусом; B: тяжёлый припев
             { "Clean Verse", "Nu-Metal",
@@ -416,7 +434,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 0.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 1.2f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 20.0f }, { "duck", 0.0f } },
                   false, { { "mix", 8.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f }, { "makeup", 6.0f } } },
+              { { "level", 3.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f }, { "makeup", 6.0f } } },
 
             // ===== Industrial ==================================================
             // Trap-metal гибрид: гитара тоньше, низ отдан 808 с длинным хвостом и "ударом"
@@ -431,7 +449,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -6.0f },
                                                  { "drive", 35.0f }, { "tone", 120.0f }, { "punch", 7.0f },
                                                  { "decay", 700.0f }, { "threshold", -50.0f }, { "glide", 25.0f } }, true } },
-              { { "threshold", -18.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 150.0f },
+              { { "level", -1.0f }, { "threshold", -18.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 150.0f },
                 { "makeup", 3.0f } } },
 
             // Грязный квадратный саб + фузз-хаос: шум и давление
@@ -448,7 +466,8 @@ namespace
                                                  { "decay", 350.0f }, { "threshold", -48.0f } }, true },
                 { ChaosProcessor::typeId,      { { "fuzz", 50.0f }, { "bits", 5.0f }, { "rate", 4.0f },
                                                  { "ring", 110.0f }, { "ringMix", 25.0f }, { "gate", -36.0f },
-                                                 { "level", -24.0f } }, true } } },
+                                                 { "level", -24.0f } }, true } },
+              { { "level", -2.0f } } },
 
             // Индастриал: lo-fi крошка прямо в основной цепочке; B: "радио"-брейк
             { "Industrial Crush", "Industrial",
@@ -463,7 +482,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 90.0f }, { "mid1Freq", 300.0f }, { "mid1Gain", -2.0f },
                                                  { "highcut", 9500.0f } },
                   false, { { "lowcut", 450.0f }, { "mid1Freq", 1000.0f }, { "mid1Gain", 6.0f }, { "mid1Q", 0.7f },
-                           { "highcut", 3000.0f }, { "level", 0.0f } } } } },
+                           { "highcut", 3000.0f }, { "level", 0.0f } } } },
+              { { "level", -4.0f } } },
 
             // Индастриал: рубленый гейт, жёсткая компрессия, цифровая грязь; B: октавная "пулемётная" трель
             { "Machine Rhythm", "Industrial",
@@ -474,7 +494,7 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 80.0f }, { "lowFreq", 120.0f }, { "lowGain", -1.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -3.0f }, { "mid1Q", 1.2f }, { "mid2Freq", 2500.0f }, { "mid2Gain", 1.5f }, { "highcut", 9000.0f } } },
                 { ChaosProcessor::typeId, { { "fuzz", 45.0f }, { "bits", 6.0f }, { "rate", 4.0f }, { "ring", 220.0f }, { "ringMix", 0.0f }, { "gate", -40.0f }, { "level", -26.0f } }, true } },
-              { { "threshold", -18.0f }, { "ratio", 6.0f }, { "attack", 2.0f }, { "release", 80.0f }, { "makeup", 5.0f } } },
+              { { "level", -3.5f }, { "threshold", -18.0f }, { "ratio", 6.0f }, { "attack", 2.0f }, { "release", 80.0f }, { "makeup", 5.0f } } },
 
             // Металлический "робот": ring-модуляция поверх дисторшна; B: + случайные ноты
             { "Robot Ring", "Industrial",
@@ -484,7 +504,8 @@ namespace
                 { DistortionProcessor::typeId, { { "gain", 42.0f }, { "tight", 190.0f }, { "bass", 2.0f }, { "mid", -3.0f }, { "treble", 4.0f }, { "presence", 4.0f }, { "level", -14.0f } } },
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 80.0f }, { "mid1Freq", 250.0f }, { "mid1Gain", -4.0f }, { "mid1Q", 1.4f }, { "highcut", 9500.0f } } },
-                { ChaosProcessor::typeId, { { "fuzz", 20.0f }, { "bits", 12.0f }, { "rate", 1.0f }, { "ring", 440.0f }, { "ringMix", 80.0f }, { "gate", -44.0f }, { "level", -22.0f } }, true } } },
+                { ChaosProcessor::typeId, { { "fuzz", 20.0f }, { "bits", 12.0f }, { "rate", 1.0f }, { "ring", 440.0f }, { "ringMix", 80.0f }, { "gate", -44.0f }, { "level", -22.0f } }, true } },
+              { { "level", -4.0f } } },
 
             // Лид через биткрашер с короткими цифровыми повторами
             { "Bitcrush Lead", "Industrial",
@@ -494,7 +515,8 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 100.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 3.0f }, { "mid1Q", 0.8f }, { "highcut", 8000.0f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 250.0f }, { "feedback", 35.0f }, { "mix", 22.0f }, { "tone", 8000.0f }, { "lowcut", 200.0f }, { "mod", 0.0f }, { "duck", 0.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 1.2f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 1.2f }, { "mix", 10.0f } } } },
+              { { "level", -4.5f } } },
 
             // Холодный чистый: хорус, ping-pong + пластина
             { "Cold Wave Clean", "Industrial",
@@ -505,7 +527,7 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.50f }, { "depth", 60.0f }, { "mix", 60.0f } } },
                 { DelayProcessor::typeId, { { "mode", 2.0f }, { "time", 300.0f }, { "feedback", 45.0f }, { "mix", 30.0f }, { "tone", 5000.0f }, { "lowcut", 200.0f }, { "mod", 10.0f }, { "duck", 0.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 2.5f }, { "predelay", 10.0f }, { "size", 60.0f }, { "damping", 5000.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 28.0f }, { "duck", 0.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 10.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
+              { { "level", 1.5f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 10.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
 
             // Тяжёлый стомп: квадратный саб + фузз-хаос под гитарой; B: статтер 1/16 с разгоном
             { "Stomp Sub", "Industrial",
@@ -517,7 +539,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { SubProcessor::typeId, { { "mode", 1.0f }, { "octave", -1.0f }, { "level", -12.0f }, { "drive", 70.0f }, { "tone", 150.0f }, { "punch", 4.0f }, { "decay", 300.0f }, { "threshold", -48.0f }, { "glide", 15.0f } }, true },
                 { ChaosProcessor::typeId, { { "fuzz", 50.0f }, { "bits", 4.0f }, { "rate", 8.0f }, { "ring", 110.0f }, { "ringMix", 20.0f }, { "gate", -34.0f }, { "level", -28.0f } }, true } },
-              { { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 5.0f }, { "release", 100.0f }, { "makeup", 4.0f } } },
+              { { "level", -1.5f }, { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 5.0f }, { "release", 100.0f }, { "makeup", 4.0f } } },
 
             // Статтер-брейкдаун: тугой ритм; B (или футсвитч Hold) - повтор 1/16 с разгоном, как в саундтреке Doom
             { "Stutter Breakdown", "Industrial",
@@ -533,7 +555,7 @@ namespace
                 { GlitchProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 0.0f }, { "bpm", 120.0f }, { "division", 4.0f }, { "ramp", 50.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { SubProcessor::typeId, { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -14.0f }, { "drive", 40.0f }, { "tone", 110.0f }, { "punch", 5.0f }, { "decay", 300.0f }, { "threshold", -46.0f } }, true } },
-              { { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 4.0f }, { "release", 90.0f }, { "makeup", 4.0f } } },
+              { { "level", -1.5f }, { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 4.0f }, { "release", 90.0f }, { "makeup", 4.0f } } },
 
             // Машина глитча: каждая 1/16 - повтор, реверс, дробление или октава; B: 1/32 и максимум хаоса
             { "Glitch Machine", "Industrial",
@@ -549,7 +571,7 @@ namespace
                 { GlitchProcessor::typeId, { { "mode", 1.0f }, { "bpm", 140.0f }, { "division", 4.0f }, { "chaos", 55.0f }, { "level", 1.5f } },
                   false, { { "division", 6.0f }, { "chaos", 95.0f } } },
                 { ChaosProcessor::typeId, { { "fuzz", 30.0f }, { "bits", 7.0f }, { "rate", 3.0f }, { "ring", 220.0f }, { "ringMix", 0.0f }, { "gate", -40.0f }, { "level", -28.0f } }, true } },
-              { { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 4.0f }, { "release", 90.0f }, { "makeup", 4.0f } } },
+              { { "level", -3.0f }, { "threshold", -18.0f }, { "ratio", 5.0f }, { "attack", 4.0f }, { "release", 90.0f }, { "makeup", 4.0f } } },
 
             // Чистая подложка: B замораживает аккорд в бесконечный пэд, мелодия - поверх
             { "Freeze Pad", "Industrial",
@@ -561,7 +583,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { DelayProcessor::typeId, { { "mode", 2.0f }, { "time", 375.0f }, { "feedback", 40.0f }, { "mix", 22.0f }, { "tone", 5000.0f }, { "lowcut", 200.0f }, { "mod", 15.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 5.0f }, { "predelay", 30.0f }, { "size", 75.0f }, { "damping", 5000.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "mix", 30.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 10.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
+              { { "level", 1.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 10.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
 
             // ===== Extreme =====================================================
             // Блэк: тонкий жужжащий перегруз, холодный зал; B: атмосферная часть - лента и огромный зал
@@ -574,7 +596,8 @@ namespace
                 { DelayProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 500.0f }, { "feedback", 40.0f }, { "mix", 20.0f }, { "mod", 30.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 4.5f }, { "predelay", 20.0f }, { "size", 70.0f }, { "damping", 7000.0f }, { "lowcut", 250.0f }, { "mod", 40.0f }, { "mix", 30.0f }, { "duck", 6.0f } },
-                  false, { { "decay", 8.0f }, { "size", 90.0f }, { "mix", 40.0f } } } } },
+                  false, { { "decay", 8.0f }, { "size", 90.0f }, { "mix", 40.0f } } } },
+              { { "level", -4.5f } } },
 
             // Шведская "бензопила" (стиль HM-2): горб средних и верха, много низа, маленькая комната
             { "Swedish Buzzsaw", "Extreme",
@@ -583,7 +606,8 @@ namespace
                 { DistortionProcessor::typeId, { { "gain", 44.0f }, { "tight", 90.0f }, { "bass", 8.0f }, { "mid", 8.0f }, { "treble", 6.0f }, { "presence", 4.0f }, { "level", -18.0f } } },
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 60.0f }, { "mid1Freq", 300.0f }, { "mid1Gain", -2.0f }, { "highcut", 8000.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 10.0f } } } },
+              { { "level", -4.0f } } },
 
             // Грайнд: максимум гейна, мгновенный гейт, грязь параллельно; B: + октава вниз (горграйнд)
             { "Grind Gate", "Extreme",
@@ -594,7 +618,7 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 70.0f }, { "mid1Freq", 300.0f }, { "mid1Gain", -2.0f }, { "highcut", 9500.0f } } },
                 { ChaosProcessor::typeId, { { "fuzz", 40.0f }, { "bits", 8.0f }, { "rate", 2.0f }, { "ring", 220.0f }, { "ringMix", 0.0f }, { "gate", -38.0f }, { "level", -28.0f } }, true } },
-              { { "threshold", -16.0f }, { "ratio", 6.0f }, { "attack", 2.0f }, { "release", 60.0f }, { "makeup", 4.0f } } },
+              { { "level", -3.0f }, { "threshold", -16.0f }, { "ratio", 6.0f }, { "attack", 2.0f }, { "release", 60.0f }, { "makeup", 4.0f } } },
 
             // Блэкгейз: стена дисторшна в ленточных повторах и длинном зале
             { "Blackgaze", "Extreme",
@@ -604,7 +628,8 @@ namespace
                 { EqProcessor::typeId, { { "lowcut", 90.0f }, { "mid1Freq", 300.0f }, { "mid1Gain", -2.0f }, { "highcut", 8000.0f } } },
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.40f }, { "depth", 40.0f }, { "mix", 30.0f } } },
                 { DelayProcessor::typeId, { { "mode", 1.0f }, { "time", 500.0f }, { "feedback", 40.0f }, { "mix", 25.0f }, { "tone", 5000.0f }, { "lowcut", 250.0f }, { "mod", 30.0f }, { "duck", 4.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 8.0f }, { "predelay", 50.0f }, { "size", 80.0f }, { "damping", 5500.0f }, { "lowcut", 250.0f }, { "mod", 60.0f }, { "mix", 45.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 8.0f }, { "predelay", 50.0f }, { "size", 80.0f }, { "damping", 5500.0f }, { "lowcut", 250.0f }, { "mod", 60.0f }, { "mix", 45.0f }, { "duck", 4.0f } } } },
+              { { "level", -3.0f } } },
 
             // Похоронный дум: медленно, октава вниз в смеси, длинные тёмные повторы и бесконечный зал;
             // B: Freeze - удержанный аккорд под медленным риффом
@@ -617,7 +642,8 @@ namespace
                 { GlitchProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 2.0f }, { "mix", 55.0f }, { "fade", 2000.0f }, { "tone", 4000.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { DelayProcessor::typeId, { { "mode", 1.0f }, { "time", 800.0f }, { "feedback", 40.0f }, { "mix", 16.0f }, { "tone", 3000.0f }, { "mod", 30.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 9.0f }, { "predelay", 60.0f }, { "size", 80.0f }, { "damping", 4500.0f }, { "lowcut", 150.0f }, { "mod", 40.0f }, { "mix", 35.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 9.0f }, { "predelay", 60.0f }, { "size", 80.0f }, { "damping", 4500.0f }, { "lowcut", 150.0f }, { "mod", 40.0f }, { "mix", 35.0f }, { "duck", 0.0f } } } },
+              { { "level", -1.0f } } },
 
             // ===== Alt Rock ====================================================
             // Альтернатива: открытый кранч, лёгкая комната; B: соло с дилеем
@@ -630,7 +656,8 @@ namespace
                 { EqProcessor::typeId, { { "lowcut", 80.0f }, { "mid1Freq", 700.0f }, { "mid1Gain", 1.5f }, { "highcut", 10000.0f } } },
                 { DelayProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 400.0f }, { "feedback", 30.0f }, { "mix", 20.0f }, { "duck", 8.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 0.8f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 12.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 0.8f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 12.0f }, { "duck", 0.0f } } } },
+              { { "level", -4.0f } } },
 
             // Гранж: фузз в перегруз, плотная середина; B: соло с лентой
             { "Grunge Wall", "Alt Rock",
@@ -641,7 +668,8 @@ namespace
                 { EqProcessor::typeId, { { "lowcut", 60.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 2.0f }, { "highcut", 7500.0f } } },
                 { DelayProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 380.0f }, { "feedback", 30.0f }, { "mix", 16.0f }, { "mod", 20.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 1.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 10.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 0.0f }, { "decay", 1.0f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 10.0f }, { "duck", 0.0f } } } },
+              { { "level", -3.5f } } },
 
             // Шугейз: хорус, плывущие ленточные повторы в огромном зале
             { "Shoegaze Wash", "Alt Rock",
@@ -651,7 +679,8 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.35f }, { "depth", 75.0f }, { "mix", 50.0f } } },
                 { PitchProcessor::typeId, { { "shift", 0.0f }, { "mode", 0.0f }, { "mix", 45.0f }, { "tone", 8000.0f }, { "lfo", 1.0f }, { "lfoRate", 0.6f }, { "lfoDepth", -0.35f } } },
                 { DelayProcessor::typeId, { { "mode", 1.0f }, { "time", 450.0f }, { "feedback", 45.0f }, { "mix", 30.0f }, { "tone", 4000.0f }, { "lowcut", 200.0f }, { "mod", 40.0f }, { "duck", 0.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 6.0f }, { "predelay", 30.0f }, { "size", 80.0f }, { "damping", 5000.0f }, { "lowcut", 200.0f }, { "mod", 60.0f }, { "mix", 45.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 6.0f }, { "predelay", 30.0f }, { "size", 80.0f }, { "damping", 5000.0f }, { "lowcut", 200.0f }, { "mod", 60.0f }, { "mix", 45.0f }, { "duck", 0.0f } } } },
+              { { "level", -1.5f } } },
 
             // Чистые арпеджио: лёгкий хорус, дилей и пластина, повторы уступают нотам
             { "Clean Arpeggio", "Alt Rock",
@@ -663,7 +692,7 @@ namespace
                 { PitchProcessor::typeId, { { "shift", 0.0f }, { "mode", 0.0f }, { "mix", 30.0f }, { "tone", 9000.0f }, { "lfo", 1.0f }, { "lfoRate", 0.8f }, { "lfoDepth", -0.25f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 375.0f }, { "feedback", 30.0f }, { "mix", 25.0f }, { "tone", 7000.0f }, { "lowcut", 150.0f }, { "mod", 0.0f }, { "duck", 6.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 1.8f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 22.0f }, { "duck", 0.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f }, { "makeup", 6.0f } } },
+              { { "level", 3.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f }, { "makeup", 6.0f } } },
 
             // Пунктирная восьмая (~130 BPM): "звенящая" ритм-партия
             { "Dotted Eighth", "Alt Rock",
@@ -674,7 +703,7 @@ namespace
                 { EqProcessor::typeId, { { "lowcut", 90.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -2.0f }, { "highFreq", 5000.0f }, { "highGain", 3.0f }, { "highcut", 14000.0f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 346.0f }, { "feedback", 40.0f }, { "mix", 40.0f }, { "tone", 6500.0f }, { "lowcut", 200.0f }, { "mod", 0.0f }, { "duck", 0.0f } } },
                 { ReverbProcessor::typeId, { { "mode", 1.0f }, { "decay", 1.5f }, { "predelay", 20.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 15.0f }, { "duck", 0.0f } } } },
-              { { "threshold", -22.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 4.0f } } },
+              { { "level", 1.5f }, { "threshold", -22.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 4.0f } } },
 
             // Лид альтернативы: певучий перегруз, длинный дилей
             { "Alt Lead Delay", "Alt Rock",
@@ -685,7 +714,8 @@ namespace
                 { CabinetProcessor::typeId, {  } },
                 { EqProcessor::typeId, { { "lowcut", 100.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 2.5f }, { "mid1Q", 0.8f }, { "highcut", 8500.0f } } },
                 { DelayProcessor::typeId, { { "mode", 0.0f }, { "time", 420.0f }, { "feedback", 35.0f }, { "mix", 28.0f }, { "tone", 6000.0f }, { "lowcut", 200.0f }, { "mod", 10.0f }, { "duck", 10.0f } } },
-                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 2.5f }, { "predelay", 40.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 18.0f }, { "duck", 0.0f } } } } },
+                { ReverbProcessor::typeId, { { "mode", 2.0f }, { "decay", 2.5f }, { "predelay", 40.0f }, { "size", 50.0f }, { "damping", 6000.0f }, { "lowcut", 150.0f }, { "mod", 30.0f }, { "mix", 18.0f }, { "duck", 0.0f } } } },
+              { { "level", -4.5f } } },
 
             // ===== Clean & Crunch ==============================================
             // Кранч с комнатой; B: погорячее
@@ -695,11 +725,13 @@ namespace
                   false, { { "drive", 30.0f }, { "level", -8.0f } } },
                 { CabinetProcessor::typeId,    {} },
                 { EqProcessor::typeId,         { { "lowcut", 70.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 1.5f }, { "highcut", 10000.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } },
+              { { "level", -1.0f } } },
 
             // Эталон: только кабинет, без обработки
             { "Clean (Cab Only)", "Clean & Crunch",
-              { { CabinetProcessor::typeId,    { { "level", 9.0f } } } } },
+              { { CabinetProcessor::typeId,    { { "level", 9.0f } } } },
+              { { "level", 0.5f } } },
 
             // Чистый звук с мягкой компрессией, искрой и пластиной; дилей - под рукой (выключен)
             { "Clean Compressed", "Clean & Crunch",
@@ -711,7 +743,7 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f }, { "time", 360.0f },
                                                  { "feedback", 25.0f }, { "mix", 18.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.4f }, { "mix", 14.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f },
+              { { "level", 2.5f }, { "threshold", -26.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 180.0f },
                 { "makeup", 7.0f } } },
 
             // ===== Top Picks ===================================================
@@ -739,7 +771,7 @@ namespace
                                                  { "drive", 70.0f }, { "tone", 140.0f }, { "punch", 0.0f },
                                                  { "decay", 200.0f }, { "threshold", -50.0f }, { "glide", 0.0f } },
                   true, { { EffectBase::enabledParameterId, 0.0f } } } },
-              { { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
+              { { "level", -3.0f }, { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
 
             // Современный металл: плотный чаг; B: соло с середины, delay + plate
             { "Modern Metal A/B", "Top Picks",
@@ -760,7 +792,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "decay", 2.2f },
                                                  { "mix", 16.0f }, { "duck", 6.0f } },
-                  false, { { EffectBase::enabledParameterId, 1.0f } } } } },
+                  false, { { EffectBase::enabledParameterId, 1.0f } } } },
+              { { "level", -3.5f } } },
 
             // Чистый куплет -> стена хай-гейна одним нажатием
             { "Clean to Crush", "Top Picks",
@@ -780,7 +813,7 @@ namespace
                   false, { { EffectBase::enabledParameterId, 0.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 3.0f }, { "mix", 25.0f } },
                   false, { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 6.0f } } },
+              { { "level", 2.5f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 6.0f } } },
 
             // Drop-строй без перестройки; B: whammy-визг октавой вверх
             { "Nu-Metal Drop A/B", "Top Picks",
@@ -793,7 +826,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { EqProcessor::typeId,         { { "lowcut", 50.0f }, { "lowFreq", 80.0f }, { "lowGain", 5.0f },
                                                  { "mid1Freq", 700.0f }, { "mid1Gain", -6.0f }, { "mid1Q", 0.9f },
-                                                 { "mid2Freq", 3000.0f }, { "mid2Gain", 2.0f }, { "highcut", 10000.0f } } } } },
+                                                 { "mid2Freq", 3000.0f }, { "mid2Gain", 2.0f }, { "highcut", 10000.0f } } } },
+              { { "level", -4.0f } } },
 
             // Мясо Mick Gordon: дисторшн + октава вниз + 808 + щепоть хаоса
             { "Eternal Hybrid", "Top Picks",
@@ -813,7 +847,7 @@ namespace
                 { ChaosProcessor::typeId,      { { "fuzz", 35.0f }, { "bits", 7.0f }, { "rate", 5.0f },
                                                  { "ring", 160.0f }, { "ringMix", 30.0f }, { "gate", -40.0f },
                                                  { "level", -28.0f } }, true } },
-              { { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
+              { { "level", -2.0f }, { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
 
             // Thall: djent-клац + октава вниз под гитарой
             { "Thall", "Top Picks",
@@ -827,7 +861,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 60.0f }, { "lowFreq", 150.0f }, { "lowGain", -1.0f },
                                                  { "mid1Freq", 500.0f }, { "mid1Gain", -4.0f }, { "mid1Q", 1.5f },
                                                  { "mid2Freq", 1600.0f }, { "mid2Gain", 4.0f }, { "mid2Q", 1.2f },
-                                                 { "highFreq", 4500.0f }, { "highGain", 3.0f }, { "highcut", 12000.0f } } } } },
+                                                 { "highFreq", 4500.0f }, { "highGain", 3.0f }, { "highcut", 12000.0f } } } },
+              { { "level", -4.0f } } },
 
             // Соло на стадионе: середина, ping-pong и зал
             { "Arena Lead", "Top Picks",
@@ -846,7 +881,8 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 450.0f }, { "feedback", 40.0f },
                                                  { "mix", 24.0f }, { "mod", 15.0f }, { "duck", 10.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 4.0f }, { "predelay", 40.0f },
-                                                 { "mix", 22.0f }, { "duck", 6.0f } } } } },
+                                                 { "mix", 22.0f }, { "duck", 6.0f } } } },
+              { { "level", -4.5f } } },
 
             // ===== Showcase ====================================================
             // Витрина возможностей: модели усилителя, параллельная ветка, Pitch, Glitch, Chaos,
@@ -869,7 +905,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f }, { "mode", 2.0f }, { "decay", 2.8f },
                                                  { "mix", 15.0f }, { "duck", 6.0f } },
-                  false, { { EffectBase::enabledParameterId, 1.0f } } } } },
+                  false, { { EffectBase::enabledParameterId, 1.0f } } } },
+              { { "level", -3.5f } } },
 
             // British (JCM800): отзывчивый кранч под атаку; B: буст овердрайвом + лента
             { "Plexi Crunch to Lead", "Showcase",
@@ -886,7 +923,8 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 330.0f },
                                                  { "feedback", 28.0f }, { "mix", 18.0f }, { "mod", 20.0f }, { "duck", 8.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 12.0f } } } },
+              { { "level", -2.0f } } },
 
             // Doom Fuzz (Big Muff) + октава вниз и 808 в параллели; B: Freeze-пэд поверх игры
             { "Fuzz Cathedral", "Showcase",
@@ -904,7 +942,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -14.0f }, { "tone", 100.0f },
                                                  { "punch", 2.0f }, { "decay", 600.0f } },
                   true } },
-              { { "threshold", -20.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 200.0f }, { "makeup", 3.0f } } },
+              { { "level", 1.5f }, { "threshold", -20.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 200.0f }, { "makeup", 3.0f } } },
 
             // Tight (djent): срез низа до клиппинга, саб-синус под чагом; B: лид - whammy +12 с LFO-трелью
             { "Djent Laser", "Showcase",
@@ -924,7 +962,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { SubProcessor::typeId,        { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -16.0f }, { "tone", 90.0f },
                                                  { "punch", 4.0f }, { "decay", 180.0f }, { "threshold", -45.0f } },
-                  true, { { EffectBase::enabledParameterId, 0.0f } } } } },
+                  true, { { EffectBase::enabledParameterId, 0.0f } } } },
+              { { "level", -4.5f } } },
 
             // Mick Gordon: Modern + Chaos (ring / bitcrush) и делитель в параллели; B: статтер 1/16 по темпу
             { "Demon Machine", "Showcase",
@@ -944,7 +983,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 2.0f }, { "octave", -1.0f }, { "level", -14.0f }, { "drive", 70.0f },
                                                  { "tone", 140.0f }, { "punch", 0.0f }, { "decay", 220.0f } },
                   true } },
-              { { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
+              { { "level", -3.5f }, { "threshold", -16.0f }, { "ratio", 3.0f }, { "attack", 15.0f }, { "release", 120.0f }, { "makeup", 3.0f } } },
 
             // Whammy: каждый удар - подъём на октаву (Rise), American; B: случайные ступени LFO
             { "Whammy Riser", "Showcase",
@@ -958,7 +997,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 90.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 2.0f },
                                                  { "highcut", 8500.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 300.0f }, { "feedback", 30.0f }, { "mix", 18.0f },
-                                                 { "duck", 10.0f } } } } },
+                                                 { "duck", 10.0f } } } },
+              { { "level", -3.0f } } },
 
             // Чистый эмбиент: октава вверх в параллели, лента и огромный зал; B: Freeze-пэд, играешь поверх
             { "Ambient Freeze", "Showcase",
@@ -975,7 +1015,7 @@ namespace
                                                  { "damping", 5000.0f }, { "lowcut", 250.0f }, { "mod", 50.0f }, { "mix", 34.0f } } },
                 { PitchProcessor::typeId,      { { "shift", 12.0f }, { "mix", 100.0f }, { "tone", 5000.0f }, { "level", -16.0f } },
                   true } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 1.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Индастриал: Chaos как основной перегруз + глитч по сетке; B: биткраш жёстче и гейт
             { "Industrial Glitch Rig", "Showcase",
@@ -991,7 +1031,8 @@ namespace
                 { GlitchProcessor::typeId,     { { "mode", 1.0f }, { "division", 4.0f }, { "sync", 1.0f }, { "chaos", 45.0f },
                                                  { "mix", 100.0f } },
                   false, { { "chaos", 80.0f }, { "division", 6.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } },
+              { { "level", -6.0f } } },
 
             // ----- Showcase v0.5: компрессор, модуляция, wah, гармонайзер, оконечник, микрофон -----
 
@@ -1007,7 +1048,8 @@ namespace
                 { CabinetProcessor::typeId,    { { "model", 1.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 360.0f }, { "feedback", 30.0f }, { "mix", 18.0f },
                                                  { "duck", 10.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.0f }, { "mix", 14.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.0f }, { "mix", 14.0f } } } },
+              { { "level", -3.0f } } },
 
             // Авто-wah по атаке на чистом звуке: фанк / ню-метал куплет; B: + фейзер
             { "Auto Wah Funk", "Showcase",
@@ -1018,7 +1060,8 @@ namespace
                 { ModulationProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 2.0f }, { "rate", 0.6f },
                                                  { "depth", 70.0f }, { "feedback", 40.0f }, { "mix", 50.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 12.0f } } } },
+              { { "level", 5.0f } } },
 
             // Лид в терцию по ладу (ми минор, как у Iron Maiden / Opeth); B: + квинта вторым голосом
             { "Harmony Lead (E minor)", "Showcase",
@@ -1032,7 +1075,8 @@ namespace
                 { CabinetProcessor::typeId,    { { "model", 2.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 400.0f }, { "feedback", 28.0f }, { "mix", 18.0f },
                                                  { "duck", 10.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 2.6f }, { "mix", 16.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 2.6f }, { "mix", 16.0f } } } },
+              { { "level", -4.5f } } },
 
             // Чистый с хорусом и пластиной; B: флэнжер
             { "Chorus Clean", "Showcase",
@@ -1041,7 +1085,8 @@ namespace
                 { CabinetProcessor::typeId,    { { "model", 3.0f }, { "level", 7.0f } } },
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.7f }, { "depth", 55.0f }, { "mix", 60.0f } },
                   false, { { "mode", 1.0f }, { "rate", 0.25f }, { "depth", 70.0f }, { "feedback", 55.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.4f }, { "mix", 20.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.4f }, { "mix", 20.0f } } } },
+              { { "level", 2.5f } } },
 
             // Медленный фейзер на Doom Fuzz (в духе Electric Wizard); B: тремоло-волны
             { "Phaser Doom", "Showcase",
@@ -1052,7 +1097,8 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 2.0f }, { "rate", 0.15f }, { "depth", 80.0f }, { "feedback", 50.0f },
                                                  { "mix", 80.0f } },
                   false, { { "mode", 3.0f }, { "rate", 3.0f }, { "depth", 60.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 5.0f }, { "predelay", 40.0f }, { "mix", 20.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 5.0f }, { "predelay", 40.0f }, { "mix", 20.0f } } } },
+              { { "level", -1.0f } } },
 
             // Индастриал: флэнжер с сильной обратной связью "реактивный самолёт"
             { "Jet Flanger Riff", "Showcase",
@@ -1061,7 +1107,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { ModulationProcessor::typeId, { { "mode", 1.0f }, { "rate", 0.2f }, { "depth", 85.0f }, { "feedback", -75.0f },
                                                  { "mix", 90.0f } } },
-                { EqProcessor::typeId,         { { "lowcut", 70.0f }, { "mid1Freq", 1000.0f }, { "mid1Gain", 1.5f }, { "highcut", 9000.0f } } } } },
+                { EqProcessor::typeId,         { { "lowcut", 70.0f }, { "mid1Freq", 1000.0f }, { "mid1Gain", 1.5f }, { "highcut", 9000.0f } } } },
+              { { "level", -3.5f } } },
 
             // Студийный ритм: Modern + оконечник с резонансом, микрофон чуть с края и отодвинут
             { "Studio Rhythm (mic)", "Showcase",
@@ -1071,7 +1118,8 @@ namespace
                                                  { "mid", -4.0f }, { "treble", 2.0f }, { "presence", 3.0f }, { "level", -11.5f },
                                                  { "power", 50.0f }, { "sag", 25.0f }, { "resonance", 4.0f } } },
                 { CabinetProcessor::typeId,    { { "model", 1.0f }, { "position", 35.0f }, { "distance", 25.0f } } },
-                { EqProcessor::typeId,         { { "lowcut", 80.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -2.0f }, { "highcut", 9500.0f } } } } },
+                { EqProcessor::typeId,         { { "lowcut", 80.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -2.0f }, { "highcut", 9500.0f } } } },
+              { { "level", -3.0f } } },
 
             // Эмбиент: тремоло + огромный зал
             { "Tremolo Dream", "Showcase",
@@ -1081,7 +1129,7 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 480.0f }, { "feedback", 40.0f }, { "mix", 22.0f },
                                                  { "mod", 30.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 7.0f }, { "predelay", 50.0f }, { "mix", 30.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 4.0f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // ===== Insane ======================================================
             // LFO на Pitch, глитчи и прочее безумие
@@ -1094,7 +1142,8 @@ namespace
                 { DistortionProcessor::typeId, { { "gain", 46.0f }, { "tight", 170.0f }, { "bass", 3.0f },
                                                  { "mid", -5.0f }, { "treble", 3.0f }, { "presence", 4.0f },
                                                  { "level", -14.0f } } },
-                { CabinetProcessor::typeId,    {} } } },
+                { CabinetProcessor::typeId,    {} } },
+              { { "level", -3.5f } } },
 
             // Случайные ноты в ладу полутонов: "робот поёт"
             { "Random Robot", "Insane",
@@ -1108,7 +1157,8 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 150.0f }, { "feedback", 35.0f }, { "mix", 20.0f } } },
                 { ChaosProcessor::typeId,      { { "fuzz", 30.0f }, { "bits", 8.0f }, { "rate", 3.0f },
                                                  { "ring", 600.0f }, { "ringMix", 70.0f }, { "gate", -42.0f },
-                                                 { "level", -28.0f } }, true } } },
+                                                 { "level", -28.0f } }, true } },
+              { { "level", -4.5f } } },
 
             // Сирена: октава вверх и обратно по треугольнику
             { "Air Raid Siren", "Insane",
@@ -1119,7 +1169,8 @@ namespace
                                                  { "mid", 3.0f }, { "treble", 3.0f }, { "presence", 2.0f },
                                                  { "level", -14.0f } } },
                 { CabinetProcessor::typeId,    {} },
-                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 3.5f }, { "mix", 22.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 3.5f }, { "mix", 22.0f } } } },
+              { { "level", -5.0f } } },
 
             // Каждая нота пикирует на две октавы, снова и снова
             { "Dive Bomb Loop", "Insane",
@@ -1129,7 +1180,8 @@ namespace
                 { DistortionProcessor::typeId, { { "gain", 50.0f }, { "tight", 120.0f }, { "bass", 2.0f },
                                                  { "mid", 0.0f }, { "treble", 2.0f }, { "presence", 2.0f },
                                                  { "level", -15.0f } } },
-                { CabinetProcessor::typeId,    {} } } },
+                { CabinetProcessor::typeId,    {} } },
+              { { "level", -3.0f } } },
 
             // Морская болезнь: медленное "плавание" высоты, плёночный дилей
             { "Seasick", "Insane",
@@ -1142,7 +1194,8 @@ namespace
                                                  { "level", -14.0f } } },
                 { CabinetProcessor::typeId,    {} },
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 520.0f }, { "feedback", 55.0f },
-                                                 { "mix", 30.0f }, { "mod", 70.0f } } } } },
+                                                 { "mix", 30.0f }, { "mod", 70.0f } } } },
+              { { "level", -3.5f } } },
 
             // Лестница глитчей: случайные шаги вниз + биткраш в "телефоне"; B: полный диапазон + нарезка Glitch
             { "Glitch Stairs", "Insane",
@@ -1160,7 +1213,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ChaosProcessor::typeId,      { { "fuzz", 45.0f }, { "bits", 4.0f }, { "rate", 12.0f },
                                                  { "ring", 220.0f }, { "ringMix", 20.0f }, { "gate", -38.0f },
-                                                 { "level", -24.0f } }, true } } },
+                                                 { "level", -24.0f } }, true } },
+              { { "level", -5.0f } } },
 
             // Вертолёт: быстрый пилообразный подъём на квинту + короткий ping-pong
             { "Helicopter", "Insane",
@@ -1171,7 +1225,8 @@ namespace
                                                  { "mid", 0.0f }, { "treble", 2.0f }, { "presence", 3.0f },
                                                  { "level", -14.0f } } },
                 { CabinetProcessor::typeId,    {} },
-                { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 85.0f }, { "feedback", 45.0f }, { "mix", 25.0f } } } } },
+                { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 85.0f }, { "feedback", 45.0f }, { "mix", 25.0f } } } },
+              { { "level", -4.0f } } },
 
             // Чёрная дыра: -2 октавы, саб, бесконечный дилей и 15-секундный зал
             { "Black Hole", "Insane",
@@ -1187,7 +1242,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 2.0f }, { "octave", -2.0f }, { "level", -14.0f },
                                                  { "drive", 60.0f }, { "tone", 90.0f }, { "decay", 1200.0f },
                                                  { "threshold", -58.0f } }, true } },
-              { { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 300.0f }, { "makeup", 3.0f } } },
+              { { "level", 0.5f }, { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 300.0f }, { "makeup", 3.0f } } },
 
             // Сломанное радио: AM-полоса, крошка битов, плавающая высота
             { "Broken Radio", "Insane",
@@ -1204,7 +1259,8 @@ namespace
                                                  { "mix", 22.0f }, { "mod", 60.0f } } },
                 { ChaosProcessor::typeId,      { { "fuzz", 25.0f }, { "bits", 5.0f }, { "rate", 8.0f },
                                                  { "ring", 50.0f }, { "ringMix", 15.0f }, { "gate", -40.0f },
-                                                 { "level", -26.0f } }, true } } },
+                                                 { "level", -26.0f } }, true } },
+              { { "level", -5.0f } } },
 
             // Крик Slayer'а: октавная трель вверх поверх дикого хай-гейна и ring-модуляции
             { "Slayer Scream", "Insane",
@@ -1217,7 +1273,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { ChaosProcessor::typeId,      { { "fuzz", 40.0f }, { "bits", 9.0f }, { "rate", 2.0f },
                                                  { "ring", 1200.0f }, { "ringMix", 65.0f }, { "gate", -46.0f },
-                                                 { "level", -26.0f } }, true } } },
+                                                 { "level", -26.0f } }, true } },
+              { { "level", -3.0f } } },
 
             // Застрявший вах + дилей: носовой лид из 70-х, доведённый до абсурда
             { "Stuck Wah Lead", "Insane",
@@ -1229,7 +1286,8 @@ namespace
                                                  { "level", -13.0f } } },
                 { CabinetProcessor::typeId,    {} },
                 { EqProcessor::typeId,         { { "lowcut", 150.0f }, { "highcut", 6000.0f } } },
-                { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 330.0f }, { "feedback", 40.0f }, { "mix", 22.0f } } } } },
+                { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 330.0f }, { "feedback", 40.0f }, { "mix", 22.0f } } } },
+              { { "level", -4.5f } } },
 
             // Deathcore: бездна - максимум гейна, делитель на 2 октавы, жёсткий гейт
             { "Deathcore Abyss", "Insane",
@@ -1244,7 +1302,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 2.0f }, { "octave", -2.0f }, { "level", -16.0f },
                                                  { "drive", 80.0f }, { "tone", 120.0f }, { "punch", 0.0f },
                                                  { "decay", 150.0f }, { "threshold", -46.0f }, { "glide", 0.0f } }, true } },
-              { { "threshold", -16.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 100.0f }, { "makeup", 3.0f } } },
+              { { "level", -2.0f }, { "threshold", -16.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "release", 100.0f }, { "makeup", 3.0f } } },
 
             // Бесконечный фидбек: дилей на грани самовозбуждения; B - "замороженный" хвост
             { "Infinite Feedback", "Insane",
@@ -1258,7 +1316,7 @@ namespace
                   false, { { "feedback", 95.0f }, { "mix", 50.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 8.0f }, { "mix", 30.0f } },
                   false, { { "decay", 20.0f }, { "mix", 55.0f } } } },
-              { { "threshold", -22.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 3.0f } } },
+              { { "level", -1.0f }, { "threshold", -22.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 3.0f } } },
 
             // Пулемётный лид: B - нота дробится в 1/32 и разгоняется до гула
             { "Stutter Lead", "Insane",
@@ -1273,7 +1331,8 @@ namespace
                 { GlitchProcessor::typeId, { { EffectBase::enabledParameterId, 0.0f }, { "mode", 0.0f }, { "bpm", 150.0f }, { "division", 6.0f }, { "ramp", 70.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { DelayProcessor::typeId,      { { "time", 400.0f }, { "feedback", 30.0f }, { "mix", 16.0f }, { "duck", 12.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.6f }, { "mix", 12.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.6f }, { "mix", 12.0f }, { "duck", 4.0f } } } },
+              { { "level", -4.5f } } },
 
             // Зажёванная лента: глитч по восьмым с максимумом хаоса, тёмный тон, ленточный дилей; B: 1/16T
             { "Broken Tape", "Insane",
@@ -1285,7 +1344,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 120.0f }, { "mid1Freq", 900.0f }, { "mid1Gain", 3.0f }, { "highcut", 6000.0f } } },
                 { GlitchProcessor::typeId, { { "mode", 1.0f }, { "bpm", 110.0f }, { "division", 2.0f }, { "chaos", 100.0f }, { "tone", 7000.0f } },
                   false, { { "division", 5.0f } } },
-                { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 330.0f }, { "feedback", 45.0f }, { "mix", 25.0f }, { "mod", 60.0f }, { "tone", 3500.0f } } } } },
+                { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 330.0f }, { "feedback", 45.0f }, { "mix", 25.0f }, { "mod", 60.0f }, { "tone", 3500.0f } } } },
+              { { "level", -3.5f } } },
 
             // ===== Classics ====================================================
             // Узнаваемые звуки разных эпох и жанров: от сёрфа и кантри до арена-рока и синтвейва
@@ -1303,7 +1363,7 @@ namespace
                                                  { "lowcut", 200.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.6f }, { "predelay", 0.0f }, { "size", 35.0f },
                                                  { "damping", 7000.0f }, { "lowcut", 300.0f }, { "mix", 34.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 2.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Рокабилли: лёгкий перегруз и короткий ленточный слэпбэк 50-х
             { "Rockabilly Slapback", "Classics",
@@ -1313,7 +1373,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 80.0f }, { "mid2Freq", 1800.0f }, { "mid2Gain", 2.0f }, { "highcut", 11000.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 115.0f }, { "feedback", 6.0f }, { "mix", 30.0f },
                                                  { "tone", 5000.0f }, { "mod", 10.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 10.0f } } } },
+              { { "level", 1.5f } } },
 
             // Техасский блюз: British на грани перегруза + буст, середина вперёд; B: соло - больше gain и лента
             { "Texas Blues Crunch", "Classics",
@@ -1328,7 +1389,8 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 340.0f },
                                                  { "feedback", 22.0f }, { "mix", 16.0f }, { "mod", 15.0f }, { "duck", 8.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.1f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.1f }, { "mix", 12.0f } } } },
+              { { "level", -4.5f } } },
 
             // Фанк: сильная компрессия, звонкий клин под "чикен-скрэтч"; B: + фейзер
             { "Funk Chicken Scratch", "Classics",
@@ -1341,7 +1403,7 @@ namespace
                                                  { "depth", 60.0f }, { "feedback", 30.0f }, { "mix", 50.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.6f }, { "mix", 8.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
+              { { "level", 4.5f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
 
             // Джангл-поп "12 струн": октава вверх тихо подмешана, лёгкий хорус, яркий верх
             { "Jangle 12-String", "Classics",
@@ -1352,7 +1414,7 @@ namespace
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.6f }, { "mix", 16.0f } } },
                 { PitchProcessor::typeId,      { { "shift", 12.0f }, { "mix", 100.0f }, { "tone", 9000.0f }, { "level", -14.0f } },
                   true } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 3.0f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Классический рок-стэк 70-х: British, 4x12 Vintage, оконечник в насыщение; B: буст + дилей для соло
             { "Classic Rock Stack", "Classics",
@@ -1369,7 +1431,8 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f }, { "mode", 1.0f }, { "time", 380.0f },
                                                  { "feedback", 25.0f }, { "mix", 16.0f }, { "duck", 8.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.2f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.2f }, { "mix", 12.0f } } } },
+              { { "level", -3.5f } } },
 
             // Соло на арене 80-х: American + буст, хорус, ping-pong и зал; B: гармония в терцию (ля минор)
             { "80s Arena Solo", "Classics",
@@ -1387,7 +1450,8 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 420.0f }, { "feedback", 35.0f }, { "mix", 22.0f },
                                                  { "duck", 10.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 3.0f }, { "predelay", 30.0f }, { "mix", 18.0f },
-                                                 { "duck", 4.0f } } } } },
+                                                 { "duck", 4.0f } } } },
+              { { "level", -3.0f } } },
 
             // Стоунер из пустыни: Doom Fuzz, тёплый Vintage-кабинет, середина не вырезана; B: + октава вниз
             { "Desert Stoner Fuzz", "Classics",
@@ -1400,7 +1464,8 @@ namespace
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { CabinetProcessor::typeId,    { { "model", 2.0f }, { "distance", 20.0f } } },
                 { EqProcessor::typeId,         { { "lowcut", 45.0f }, { "mid1Freq", 800.0f }, { "mid1Gain", 2.0f }, { "highcut", 7500.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.4f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.4f }, { "mix", 12.0f } } } },
+              { { "level", -3.0f } } },
 
             // Неоклассический шред: плотный American, ровная компрессия; B: гармония в терцию (ля гармонический минор)
             { "Neo-Classical Shred", "Classics",
@@ -1416,7 +1481,8 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 100.0f }, { "mid1Freq", 1000.0f }, { "mid1Gain", 2.0f }, { "highcut", 8500.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 0.0f }, { "time", 380.0f }, { "feedback", 25.0f }, { "mix", 15.0f },
                                                  { "duck", 12.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 2.2f }, { "mix", 14.0f }, { "duck", 4.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 2.2f }, { "mix", 14.0f }, { "duck", 4.0f } } } },
+              { { "level", -3.5f } } },
 
             // Дрим-поп: хорус, тихая октава вверх и огромный зал
             { "Dream Pop Shimmer", "Classics",
@@ -1428,7 +1494,7 @@ namespace
                                                  { "tone", 4500.0f }, { "mod", 35.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 8.0f }, { "predelay", 50.0f }, { "size", 90.0f },
                                                  { "mod", 60.0f }, { "mix", 40.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 3.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Пост-рок: лёгкий перегруз в длинную ленту и зал; B: Freeze держит аккорд стеной
             { "Post-Rock Build", "Classics",
@@ -1443,7 +1509,7 @@ namespace
                                                  { "tone", 4500.0f }, { "lowcut", 200.0f }, { "mod", 30.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 10.0f }, { "predelay", 40.0f }, { "size", 95.0f },
                                                  { "lowcut", 250.0f }, { "mix", 40.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 4.0f } } },
+              { { "level", 4.5f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 4.0f } } },
 
             // Регги: сухой "скэнк" без низа, дилей на четверть
             { "Reggae Skank", "Classics",
@@ -1453,7 +1519,7 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 375.0f }, { "feedback", 30.0f }, { "mix", 18.0f },
                                                  { "lowcut", 400.0f }, { "tone", 3500.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 1.2f }, { "mix", 12.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
+              { { "level", 3.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
 
             // Кантри "чикен-пикин": компрессия на щелчок, звенящий верх, слэпбэк
             { "Country Chicken Pickin'", "Classics",
@@ -1465,7 +1531,7 @@ namespace
                                                  { "highFreq", 5000.0f }, { "highGain", 3.0f }, { "highcut", 14000.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 0.0f }, { "time", 120.0f }, { "feedback", 5.0f }, { "mix", 20.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.7f }, { "mix", 8.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
+              { { "level", 4.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 8.0f }, { "release", 150.0f }, { "makeup", 5.0f } } },
 
             // Синтвейв-лид: гладкий Modern, глубокий хорус, ping-pong и зал
             { "Synthwave Lead", "Classics",
@@ -1478,7 +1544,8 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.5f }, { "depth", 60.0f }, { "mix", 40.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 400.0f }, { "feedback", 45.0f }, { "mix", 26.0f },
                                                  { "duck", 10.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 4.0f }, { "predelay", 40.0f }, { "mix", 22.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 4.0f }, { "predelay", 40.0f }, { "mix", 22.0f } } } },
+              { { "level", -3.5f } } },
 
             // Спагетти-вестерн: звенящий клин, тремоло, лента и простор пустыни
             { "Spaghetti Western", "Classics",
@@ -1489,7 +1556,7 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 1.0f }, { "time", 420.0f }, { "feedback", 35.0f }, { "mix", 25.0f },
                                                  { "mod", 20.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 3.5f }, { "predelay", 40.0f }, { "mix", 25.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 4.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Прог-интерлюдия: прозрачный клин, медленный хорус, ping-pong; B: + квинта для аккордов-пэдов
             { "Prog Clean Interlude", "Classics",
@@ -1503,7 +1570,7 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.3f }, { "depth", 45.0f }, { "mix", 35.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 330.0f }, { "feedback", 30.0f }, { "mix", 20.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 2.5f }, { "mix", 22.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 2.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // ===== Experimental ================================================
             // Звуковой дизайн: гитара как синтезатор, инопланетяне и подводные миры
@@ -1518,7 +1585,8 @@ namespace
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 375.0f }, { "feedback", 40.0f }, { "mix", 22.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 4.0f }, { "mix", 22.0f } } },
                 { PitchProcessor::typeId,      { { "shift", 24.0f }, { "mix", 100.0f }, { "tone", 5000.0f }, { "level", -18.0f } },
-                  true } } },
+                  true } },
+              { { "level", -3.0f } } },
 
             // Под водой: медленный LFO-wah, глубокий хорус, без верхов, гулкий зал
             { "Underwater", "Experimental",
@@ -1529,7 +1597,7 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.2f }, { "depth", 100.0f }, { "mix", 60.0f } } },
                 { EqProcessor::typeId,         { { "lowcut", 60.0f }, { "highcut", 2500.0f }, { "level", 2.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 6.0f }, { "damping", 2000.0f }, { "mix", 40.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 5.0f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Сигнал с другой планеты: случайные ноты, ring-модулятор в параллели, ping-pong
             { "Alien Transmission", "Experimental",
@@ -1543,7 +1611,8 @@ namespace
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 5.0f }, { "mix", 25.0f } } },
                 { ChaosProcessor::typeId,      { { "fuzz", 20.0f }, { "bits", 10.0f }, { "rate", 2.0f },
                                                  { "ring", 900.0f }, { "ringMix", 85.0f }, { "gate", -45.0f },
-                                                 { "level", -26.0f } }, true } } },
+                                                 { "level", -26.0f } }, true } },
+              { { "level", 1.0f } } },
 
             // Стеклянная гармоника: октава и квинта вверх по ладу, хрупкий клин и длинная пластина
             { "Glass Harmonica", "Experimental",
@@ -1554,7 +1623,7 @@ namespace
                 { EqProcessor::typeId,         { { "lowcut", 200.0f }, { "highFreq", 6000.0f }, { "highGain", 3.0f } } },
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 1.2f }, { "depth", 30.0f }, { "mix", 30.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 6.0f }, { "predelay", 30.0f }, { "mix", 35.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 1.0f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Призрак терменвокса: широкое вибрато высоты, мягкий перегруз, пластина
             { "Theremin Ghost", "Experimental",
@@ -1565,7 +1634,8 @@ namespace
                 { OverdriveProcessor::typeId,  { { "drive", 16.0f }, { "tone", 35.0f }, { "level", -5.0f } } },
                 { CabinetProcessor::typeId,    { { "model", 4.0f } } },
                 { EqProcessor::typeId,         { { "lowcut", 200.0f }, { "mid1Freq", 1000.0f }, { "mid1Gain", 3.0f }, { "highcut", 5000.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 4.0f }, { "predelay", 40.0f }, { "mix", 30.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 4.0f }, { "predelay", 40.0f }, { "mix", 30.0f } } } },
+              { { "level", 2.0f } } },
 
             // Рубленый гейт: тремоло-квадрат на хай-гейне, звук нарезан как синт-секвенция; B: статтер 1/16
             { "Gated Chop", "Experimental",
@@ -1577,7 +1647,8 @@ namespace
                 { GlitchProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f }, { "mode", 0.0f }, { "sync", 1.0f },
                                                  { "division", 4.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 12.0f } } } },
+              { { "level", -1.5f } } },
 
             // Подземный толчок: делитель на две октавы и 808 в параллели, сухая гитара сверху
             { "Sub Quake", "Experimental",
@@ -1592,7 +1663,7 @@ namespace
                 { SubProcessor::typeId,        { { "mode", 2.0f }, { "octave", -1.0f }, { "level", -16.0f }, { "drive", 80.0f },
                                                  { "tone", 160.0f }, { "decay", 250.0f }, { "threshold", -50.0f } },
                   true } },
-              { { "threshold", -18.0f }, { "ratio", 4.0f }, { "attack", 15.0f }, { "release", 150.0f }, { "makeup", 3.0f } } },
+              { { "level", -2.5f }, { "threshold", -18.0f }, { "ratio", 4.0f }, { "attack", 15.0f }, { "release", 150.0f }, { "makeup", 3.0f } } },
 
             // Бесконечный орган: октава вниз и вверх по ладу, хорус; B: Freeze - держит аккорд, играешь поверх
             { "Endless Organ", "Experimental",
@@ -1606,7 +1677,7 @@ namespace
                                                  { "fade", 2000.0f }, { "tone", 6000.0f } },
                   false, { { EffectBase::enabledParameterId, 1.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 5.0f }, { "mix", 28.0f } } } },
-              { { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 4.0f } } },
+              { { "level", 4.0f }, { "threshold", -24.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 4.0f } } },
 
             // Резинка: каждая нота растягивается вверх на квинту (пила с перезапуском), флэнжер
             { "Rubber Band", "Experimental",
@@ -1618,7 +1689,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { ModulationProcessor::typeId, { { "mode", 1.0f }, { "rate", 0.4f }, { "depth", 60.0f }, { "feedback", 50.0f },
                                                  { "mix", 50.0f } } },
-                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 12.0f } } } } },
+                { ReverbProcessor::typeId,     { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 12.0f } } } },
+              { { "level", -3.5f } } },
 
             // Кротовая нора: каждая нота пикирует на октаву, флэнжер-воронка, 12-секундный зал
             { "Wormhole", "Experimental",
@@ -1632,7 +1704,7 @@ namespace
                                                  { "mix", 70.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 12.0f }, { "size", 100.0f }, { "damping", 3500.0f },
                                                  { "mix", 38.0f } } } },
-              { { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 300.0f }, { "makeup", 3.0f } } },
+              { { "level", 1.0f }, { "threshold", -20.0f }, { "ratio", 4.0f }, { "attack", 20.0f }, { "release", 300.0f }, { "makeup", 3.0f } } },
 
             // Хор призраков: голоса на октаву вниз и квинту вверх, глубокий хорус и бесконечный зал
             { "Ghost Choir", "Experimental",
@@ -1645,7 +1717,7 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 0.0f }, { "rate", 0.25f }, { "depth", 90.0f }, { "mix", 55.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 2.0f }, { "decay", 14.0f }, { "predelay", 80.0f }, { "size", 100.0f },
                                                  { "mod", 70.0f }, { "mix", 50.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 1.5f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Рой комаров: ring-модулятор на высокой частоте, быстрый LFO-wah, случайные шаги высоты
             { "Mosquito Swarm", "Experimental",
@@ -1658,7 +1730,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { ChaosProcessor::typeId,      { { "fuzz", 30.0f }, { "bits", 12.0f }, { "rate", 1.0f },
                                                  { "ring", 1800.0f }, { "ringMix", 100.0f }, { "gate", -40.0f },
-                                                 { "level", -26.0f } }, true } } },
+                                                 { "level", -26.0f } }, true } },
+              { { "level", -2.5f } } },
 
             // Музыкальная шкатулка: две октавы вверх, лёгкое тремоло, ping-pong и пластина
             { "Music Box", "Experimental",
@@ -1669,7 +1742,7 @@ namespace
                 { ModulationProcessor::typeId, { { "mode", 3.0f }, { "rate", 4.0f }, { "depth", 25.0f } } },
                 { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 250.0f }, { "feedback", 35.0f }, { "mix", 24.0f } } },
                 { ReverbProcessor::typeId,     { { "mode", 1.0f }, { "decay", 3.0f }, { "mix", 28.0f } } } },
-              { { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
+              { { "level", 4.0f }, { "threshold", -26.0f }, { "ratio", 2.5f }, { "attack", 20.0f }, { "release", 250.0f }, { "makeup", 6.0f } } },
 
             // Лазер: каждая атака взлетает на две октавы, флэнжер и короткий ping-pong; B: падение вниз
             { "Sci-Fi Laser", "Experimental",
@@ -1682,7 +1755,8 @@ namespace
                 { CabinetProcessor::typeId,    {} },
                 { ModulationProcessor::typeId, { { "mode", 1.0f }, { "rate", 2.0f }, { "depth", 70.0f }, { "feedback", 60.0f },
                                                  { "mix", 50.0f } } },
-                { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 140.0f }, { "feedback", 40.0f }, { "mix", 22.0f } } } } },
+                { DelayProcessor::typeId,      { { "mode", 2.0f }, { "time", 140.0f }, { "feedback", 40.0f }, { "mix", 22.0f } } } },
+              { { "level", -3.0f } } },
 
             // ===== Utility =====================================================
             // Заготовка под Tone Match: Load reference -> Learn my tone
@@ -1693,7 +1767,8 @@ namespace
                                                  { "mid", -4.0f }, { "treble", 2.0f }, { "presence", 2.0f },
                                                  { "level", -14.0f } } },
                 { CabinetProcessor::typeId,    {} },
-                { ToneMatchProcessor::typeId,  { { "amount", 100.0f }, { "smoothing", 1.0f }, { "level", 0.0f } } } } },
+                { ToneMatchProcessor::typeId,  { { "amount", 100.0f }, { "smoothing", 1.0f }, { "level", 0.0f } } } },
+              { { "level", -3.5f } } },
 
             // Все педали сразу; лишние выключены - удобная стартовая точка
             { "Full Rig", "Utility",
@@ -1712,7 +1787,8 @@ namespace
                 { DelayProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f } } },
                 { ReverbProcessor::typeId,     { { EffectBase::enabledParameterId, 0.0f } } },
                 { SubProcessor::typeId,        { { EffectBase::enabledParameterId, 0.0f } }, true },
-                { ChaosProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f } }, true } } },
+                { ChaosProcessor::typeId,      { { EffectBase::enabledParameterId, 0.0f } }, true } },
+              { { "level", -4.0f } } },
         };
 
         return presets;

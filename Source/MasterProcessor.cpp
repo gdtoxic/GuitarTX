@@ -136,11 +136,8 @@ void MasterProcessor::processEffect(juce::AudioBuffer<float>& buffer)
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // --- Громкость пресета (до компрессора: лимитер ловит пики после неё)
+        // Громкость пресета: после компрессора (не меняет его работу), до лимитера (он ловит пики)
         const float level = levelGain.getNextValue();
-
-        for (int ch = 0; ch < numChannels; ++ch)
-            data[ch][i] *= level;
 
         // --- Компрессор (связанный детектор: максимум по каналам)
         float compGain = 1.0f;
@@ -170,7 +167,7 @@ void MasterProcessor::processEffect(juce::AudioBuffer<float>& buffer)
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            compressed[ch] = data[ch][i] * compGain;
+            compressed[ch] = data[ch][i] * compGain * level;
             peakAfterComp  = juce::jmax(peakAfterComp, std::abs(compressed[ch]));
         }
 
