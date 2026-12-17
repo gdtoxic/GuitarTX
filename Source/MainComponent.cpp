@@ -176,6 +176,9 @@ MainComponent::~MainComponent()
 
     if (shortcutTarget != nullptr)
         shortcutTarget->removeKeyListener(&shortcuts);
+
+    inputKnob.removeMouseListener(&inputClicks);
+    inputLabel.removeMouseListener(&inputClicks);
     audioEngine.getDeviceManager().removeChangeListener(this);
 
     // Дописать файлы, пока движок жив
