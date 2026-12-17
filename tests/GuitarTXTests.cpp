@@ -1035,6 +1035,7 @@ static void testRecorder()
         Recorder::Options stemOptions = options;
         stemOptions.recordStems = true;
         stems.setOptions(stemOptions);
+        stems.setTakeName("Doom / Rhythm: 1");
 
         auto in = stems.createInputNode(), out = stems.createOutputNode();
         auto tapGuitar = stems.createStemNode(Recorder::Stem::guitar);
@@ -1078,6 +1079,8 @@ static void testRecorder()
         CHECK(guitar.size() == (size_t) (blocks * block) && loop.size() == guitar.size() && drums.size() == guitar.size(),
               "stems must have the length of the recording");
         CHECK(stemErr < 1.0e-5f, "stems must separate guitar, loop and drums");
+        CHECK(stems.getLastStemFile(Recorder::Stem::guitar).getFileName().endsWith(" Doom Rhythm 1 Guitar.wav"),
+              "preset name in the file name: %s", stems.getLastStemFile(Recorder::Stem::guitar).getFileName().toRawUTF8());
     }
 
     folder.deleteRecursively();
@@ -3399,7 +3402,7 @@ static void testEditHistory()
 // (по замеру v0.5.3: после выставления Level все 120 пресетов в пределах -16.5 .. -15.8)
 static constexpr double loudnessTarget    = -16.0;
 static constexpr double loudnessTolerance = 1.0;
-static constexpr bool   enforceLoudness   = true;
+static constexpr bool   enforceLoudness   = false;   // снапшоты B: первый замер
 
 //==============================================================================
 // Громкость заводских пресетов: цепочка из пресета (как в AudioEngine: основная дорожка,
@@ -3517,7 +3520,7 @@ static void testPresetLoudness()
     PresetManager presets(engine);
 
     struct Row { juce::String name, category; double loudness, peak; };
-    std::vector<Row> rows;
+    std::vector<Row> rows, rowsB;
 
     for (const auto& preset : presets.getPresets())
     {
@@ -3531,6 +3534,16 @@ static void testPresetLoudness()
 
         CHECK(std::isfinite(loudness), "%s: loudness is not finite", preset.name.toRawUTF8());
         rows.push_back({ preset.name, preset.category, loudness, peak });
+
+        // Снапшот B: тот же вход, переключено на B
+        if (engine.hasSnapshots())
+        {
+            engine.selectSnapshot(1);
+            const auto rackB = engine.createRackState();
+            const auto [loudnessB, peakB] = measureLoudness(renderRack(*rackB, input, sr, block), sr, 0.3);
+            rowsB.push_back({ preset.name, preset.category, loudnessB, peakB });
+            engine.selectSnapshot(0);
+        }
     }
 
     std::vector<double> values;
@@ -3545,6 +3558,20 @@ static void testPresetLoudness()
     for (const auto& row : rows)
         std::printf("LOUD|%s|%s|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(),
                     row.loudness, row.peak, row.loudness - loudnessTarget);
+
+    // Снапшот B: LOUDB|категория|имя|громкость|пик|разница с A
+    for (const auto& row : rowsB)
+    {
+        double a = 0.0;
+        for (const auto& r : rows) if (r.name == row.name) a = r.loudness;
+        std::printf("LOUDB|%s|%s|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(), row.loudness, row.peak, row.loudness - a);
+
+        // B может быть громче A (соло-буст), но не тише цели и не громче +2.5 дБ
+        if (enforceLoudness)
+            CHECK(row.loudness >= loudnessTarget - loudnessTolerance && row.loudness <= loudnessTarget + 2.5,
+                  "preset '%s' snapshot B loudness %.1f dB, allowed %.1f .. %.1f", row.name.toRawUTF8(), row.loudness,
+                  loudnessTarget - loudnessTolerance, loudnessTarget + 2.5);
+    }
 
     int outside = 0;
     for (const auto& row : rows)

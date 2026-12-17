@@ -87,6 +87,15 @@ MainComponent::MainComponent()
 
     inputKnob.setValue(audioEngine.getInputGainDb(), juce::dontSendNotification);
     inputKnob.onValueChange = [this] { audioEngine.setInputGainDb((float) inputKnob.getValue()); };
+    inputKnob.setTooltip("Input gain. Right-click: Auto level - play for 5 seconds, the gain sets itself");
+
+    inputClicks.onDown = [this](const juce::MouseEvent& e)
+    {
+        if (e.mods.isPopupMenu())
+            showInputMenu();
+    };
+    inputKnob.addMouseListener(&inputClicks, true);
+    inputLabel.addMouseListener(&inputClicks, false);
 
     outputKnob.setValue(audioEngine.getOutputGainDb(), juce::dontSendNotification);
     outputKnob.onValueChange = [this] { audioEngine.setOutputGainDb((float) outputKnob.getValue()); };
@@ -876,6 +885,8 @@ void MainComponent::toggleRecording()
     {
         juce::String error;
 
+        recorder.setTakeName(presetManager.getCurrentName());
+
         if (recorder.start(error))
             showTransientStatus("Recording to " + recorder.getFolder().getFullPathName(), 3.0);
         else
@@ -988,6 +999,8 @@ void MainComponent::chooseReampFile()
                                       return;
 
                                   juce::String error;
+
+                                  safeThis->audioEngine.getRecorder().setTakeName(safeThis->presetManager.getCurrentName());
 
                                   if (safeThis->audioEngine.getRecorder().startReamp(file, error))
                                       safeThis->showTransientStatus("Re-amp: " + file.getFileName()
@@ -1454,6 +1467,81 @@ void MainComponent::onRackSelection(RackComponent& source, EffectBase* effect)
     showPanelFor(effect);
 }
 
+//==============================================================================
+// Auto level входа
+void MainComponent::showInputMenu()
+{
+    juce::PopupMenu menu;
+
+    if (calibratingInput)
+        menu.addItem(2, "Cancel Auto level");
+    else
+        menu.addItem(1, "Auto level: play for 5 seconds");
+
+    menu.addItem(3, "Reset to 0 dB", ! calibratingInput);
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&inputKnob),
+                       [safeThis](int result)
+                       {
+                           if (safeThis == nullptr)
+                               return;
+
+                           if (result == 1)
+                               safeThis->startInputCalibration();
+
+                           if (result == 2)
+                           {
+                               safeThis->calibratingInput = false;
+                               safeThis->inputLabel.setText("IN", juce::dontSendNotification);
+                               safeThis->showTransientStatus("Auto level cancelled", 3.0);
+                           }
+
+                           if (result == 3)
+                               safeThis->inputKnob.setValue(0.0, juce::sendNotificationSync);
+                       });
+}
+
+void MainComponent::startInputCalibration()
+{
+    calibratingInput = true;
+    calibrationTicks = 0;
+    calibrationPeak  = 0.0f;
+    inputLabel.setText("AUTO 5", juce::dontSendNotification);
+    showTransientStatus("Auto level: play hard for 5 seconds - riffs and full chords, as loud as you play", 5.5);
+}
+
+void MainComponent::finishInputCalibration()
+{
+    calibratingInput = false;
+    inputLabel.setText("IN", juce::dontSendNotification);
+
+    // Пик до ручки IN: сколько нужно добавить, чтобы попасть в цель
+    const float peakDb = juce::Decibels::gainToDecibels(calibrationPeak, -100.0f);
+
+    if (peakDb < -60.0f)
+    {
+        showTransientStatus("Auto level: no signal - check the guitar cable and the input in Audio settings", 8.0);
+        return;
+    }
+
+    const auto range = inputKnob.getRange();
+    const float wanted = inputTargetPeakDb - peakDb;
+    const float gain = (float) juce::jlimit(range.getStart(), range.getEnd(), (double) wanted);
+
+    inputKnob.setValue(std::round(gain * 2.0f) / 2.0f, juce::sendNotificationSync);
+
+    juce::String message = "Auto level: input " + juce::String(gain >= 0.0f ? "+" : "") + juce::String(gain, 1) + " dB";
+
+    if (peakDb > -1.0f)
+        message += " - your interface input is clipping, turn its gain down and run Auto level again";
+    else if (wanted > (float) range.getEnd())
+        message += " - the signal is weak, turn the interface gain up and run Auto level again";
+
+    showTransientStatus(message, 8.0);
+}
+
 void MainComponent::setupKnob(juce::Slider& knob, juce::Label& label, const juce::String& name)
 {
     label.setText(name, juce::dontSendNotification);
@@ -1680,8 +1768,19 @@ void MainComponent::timerCallback()
     // Быстрая атака, плавное падение
     const float decay = 0.88f;
 
-    inputDisplay  = juce::jmax(audioEngine.getAndResetInputPeak(),
-                               inputDisplay * decay);
+    const float inputPeak = audioEngine.getAndResetInputPeak();
+    inputDisplay  = juce::jmax(inputPeak, inputDisplay * decay);
+
+    if (calibratingInput)
+    {
+        calibrationPeak = juce::jmax(calibrationPeak, inputPeak);
+
+        if (++calibrationTicks % 30 == 0)
+            inputLabel.setText("AUTO " + juce::String((calibrationTicksTotal - calibrationTicks) / 30), juce::dontSendNotification);
+
+        if (calibrationTicks >= calibrationTicksTotal)
+            finishInputCalibration();
+    }
     outputDisplay = juce::jmax(audioEngine.getAndResetOutputPeak(),
                                outputDisplay * decay);
 

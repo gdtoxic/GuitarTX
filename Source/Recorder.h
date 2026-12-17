@@ -72,6 +72,11 @@ public:
 
     // --- Re-amp: проиграть DI-файл через риг и записать результат
     bool   startReamp(const juce::File& diFile, juce::String& error);
+
+    // Имя пресета в именах файлов: "GuitarTX 2026-12-18 21-05-33 Doom Rhythm Wet.wav".
+    // Пустое - без имени. Символы, недопустимые в имени файла, убираются
+    void setTakeName(const juce::String& name);
+    juce::String getTakeName() const { return takeName; }
     void   stopReamp();
     bool   isReamping() const noexcept { return reamping.load(); }
     double getReampProgress() const;   // 0..1
@@ -126,6 +131,7 @@ private:
     std::atomic<int>    currentBlockSize { 512 };
 
     bool       recording = false;
+    juce::String takeName;
     juce::File lastDiFile, lastWetFile;
     std::array<juce::File, numStems> lastStemFiles;
 

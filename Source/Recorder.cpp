@@ -83,6 +83,15 @@ std::unique_ptr<ProcessorBase> Recorder::createInputNode()  { return std::make_u
 std::unique_ptr<ProcessorBase> Recorder::createOutputNode() { return std::make_unique<OutputNode>(*this); }
 std::unique_ptr<ProcessorBase> Recorder::createStemNode(Stem stem) { return std::make_unique<StemNode>(*this, stem); }
 
+void Recorder::setTakeName(const juce::String& name)
+{
+    // Без запрещённых символов и лишних пробелов; длинные имена укорачиваем
+    takeName = juce::File::createLegalFileName(name).replace(".", " ").trim().substring(0, 48).trim();
+
+    while (takeName.contains("  "))
+        takeName = takeName.replace("  ", " ");
+}
+
 juce::String Recorder::stemName(Stem stem)
 {
     switch (stem)
@@ -215,7 +224,8 @@ bool Recorder::start(juce::String& error)
     }
 
     const auto stamp = juce::Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S");
-    const auto base  = "GuitarTX " + stamp + (reamping.load() ? " Reamp" : "");
+    const auto base  = "GuitarTX " + stamp + (takeName.isNotEmpty() ? " " + takeName : juce::String())
+                     + (reamping.load() ? " Reamp" : "");
 
     auto uniqueFile = [&folder](const juce::String& name)
     {

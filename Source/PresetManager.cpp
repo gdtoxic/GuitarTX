@@ -1,5 +1,6 @@
 #include "PresetManager.h"
 #include "CabinetProcessor.h"
+#include "MasterProcessor.h"
 #include "DistortionProcessor.h"
 #include "NoiseGateProcessor.h"
 #include "OverdriveProcessor.h"
@@ -35,6 +36,7 @@ namespace
         const char* category;      // подменю в списке пресетов
         std::vector<EffectSpec> chain;
         ParameterList master {};   // пусто = мастер по умолчанию
+        ParameterList masterB {};  // отличия мастера в снапшоте B (например, Level соло)
     };
 
     // Встроенные пресеты под Doom / modern metal.
@@ -1831,17 +1833,12 @@ namespace
 
     // Снапшот B заводского пресета: значения A + отличия B, нормированные 0..1
     // (формат EffectBase::saveState). Диапазоны параметров берём у временного экземпляра эффекта
-    std::unique_ptr<juce::XmlElement> createSnapshotXml(const char* typeId, const ParameterList& a, const ParameterList& b)
+    std::unique_ptr<juce::XmlElement> createSnapshotXml(EffectBase& effect, const ParameterList& a, const ParameterList& b)
     {
-        auto effect = EffectRegistry::create(typeId);
-
-        if (effect == nullptr)
-            return nullptr;
-
         auto setAll = [&effect](const ParameterList& values)
         {
             for (const auto& [id, value] : values)
-                if (auto* parameter = effect->getValueTreeState().getParameter(id))
+                if (auto* parameter = effect.getValueTreeState().getParameter(id))
                     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
         };
 
@@ -1850,10 +1847,16 @@ namespace
 
         auto xml = std::make_unique<juce::XmlElement>("SNAPSHOT");
 
-        for (const auto& [id, value] : effect->captureParameters())
+        for (const auto& [id, value] : effect.captureParameters())
             xml->setAttribute(id, (double) value);
 
         return xml;
+    }
+
+    std::unique_ptr<juce::XmlElement> createSnapshotXml(const char* typeId, const ParameterList& a, const ParameterList& b)
+    {
+        auto effect = EffectRegistry::create(typeId);
+        return effect != nullptr ? createSnapshotXml(*effect, a, b) : nullptr;
     }
 }
 
@@ -2293,7 +2296,13 @@ juce::StringArray PresetManager::validateFactoryPresets() const
         if (mainCount > AudioEngine::maxEffects || parallelCount > AudioEngine::maxEffects)
             problems.add(name + ": too many pedals");
 
-        for (const auto& [id, value] : preset.master)
+        if (! preset.masterB.empty() && preset.master.empty())
+            problems.add(name + " / master: snapshot B without master settings");
+
+        ParameterList masterValues = preset.master;
+        masterValues.insert(masterValues.end(), preset.masterB.begin(), preset.masterB.end());
+
+        for (const auto& [id, value] : masterValues)
         {
             juce::RangedAudioParameter* parameter = nullptr;
 
@@ -2494,7 +2503,17 @@ std::unique_ptr<juce::XmlElement> PresetManager::createFactoryXml(const juce::St
 
 
         if (! factory.master.empty())
-            xml->createNewChildElement("Master")->addChildElement(createMasterParams(factory.master).release());
+        {
+            auto params = createMasterParams(factory.master);
+
+            if (! factory.masterB.empty())
+            {
+                MasterProcessor scratch;   // значения по умолчанию + A + отличия B
+                params->addChildElement(createSnapshotXml(scratch, factory.master, factory.masterB).release());
+            }
+
+            xml->createNewChildElement("Master")->addChildElement(params.release());
+        }
 
         return xml;
     }
