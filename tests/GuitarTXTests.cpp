@@ -3402,7 +3402,7 @@ static void testEditHistory()
 // (по замеру v0.5.3: после выставления Level все 120 пресетов в пределах -16.5 .. -15.8)
 static constexpr double loudnessTarget    = -16.0;
 static constexpr double loudnessTolerance = 1.0;
-static constexpr bool   enforceLoudness   = false;   // снапшоты B: первый замер
+static constexpr bool   enforceLoudness   = true;   // B: вровень с A, соло-B на +1.5 дБ (допуск -17 .. -13.5)
 
 //==============================================================================
 // Громкость заводских пресетов: цепочка из пресета (как в AudioEngine: основная дорожка,
