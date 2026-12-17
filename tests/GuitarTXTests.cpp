@@ -3396,9 +3396,10 @@ static void testEditHistory()
 }
 
 // Цель выравнивания громкости заводских пресетов
-static constexpr double loudnessTarget    = -18.0;
-static constexpr double loudnessTolerance = 1.5;
-static constexpr bool   enforceLoudness   = false;
+// (по замеру v0.5.3: после выставления Level все 120 пресетов в пределах -16.5 .. -15.8)
+static constexpr double loudnessTarget    = -16.0;
+static constexpr double loudnessTolerance = 1.0;
+static constexpr bool   enforceLoudness   = true;
 
 //==============================================================================
 // Громкость заводских пресетов: цепочка из пресета (как в AudioEngine: основная дорожка,

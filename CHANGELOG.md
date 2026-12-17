@@ -2,6 +2,31 @@
 
 All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.5.3] - 2026-12-17
+
+Recording stems, even preset loudness.
+
+### Added
+- **Recorder stems**: Record stems (REC ▾ menu) writes three more stereo WAV tracks next to DI / Wet —
+  **Guitar** (processed guitar without loop and drums), **Loop** (the looper only) and **Drums** (the drum
+  machine only). All tracks start together and have the same length, ready for a DAW. Stems are taken before
+  the Output knob: Guitar + Loop + Drums = Wet before Output. Works in re-amp too.
+- **Master Level** — the preset volume, after the master compressor and before the limiter. It is part of the preset
+  and of snapshots A / B (a solo boost on B, for example).
+
+### Changed
+- **All 120 factory presets level-matched**: each preset's Master Level is set from a loudness measurement
+  (K-weighted, BS.1770) of a live riff and chords at a typical DI level. The spread went from 11 dB
+  (-21.2 .. -10.2) to under 1 dB (-16.5 .. -15.8). Loud high-gain presets no longer hit the limiter all the time;
+  clean and ambient presets are no longer quiet.
+- A preset from an older session is not marked modified because of the new Master Level.
+- CI: GitHub Actions on Node.js 24 (actions/checkout v5, actions/upload-artifact v6); the test log is verbose.
+
+### Tests
+- Stems: guitar / loop / drums separated sample-exact (error < 1e-5), equal lengths, 5 files.
+- Preset loudness: every factory preset rendered offline (main chain, parallel branches, Master) and kept within
+  -16 ± 1 dB; a machine-readable report (LOUD|category|name|loudness|peak|deviation) in the log.
+
 ## [0.5.2] - 2026-12-06
 
 Undo / Redo, Compare, 30 new presets, sorting of presets and pedals.
