@@ -4,7 +4,7 @@ All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangel
 
 ## [0.5.3] - 2026-12-17
 
-Recording stems, even preset loudness.
+Recording stems, even preset loudness, Auto level for the input.
 
 ### Added
 - **Recorder stems**: Record stems (REC ▾ menu) writes three more stereo WAV tracks next to DI / Wet —
@@ -13,19 +13,27 @@ Recording stems, even preset loudness.
   the Output knob: Guitar + Loop + Drums = Wet before Output. Works in re-amp too.
 - **Master Level** — the preset volume, after the master compressor and before the limiter. It is part of the preset
   and of snapshots A / B (a solo boost on B, for example).
+- **Auto level** for the input: right-click the IN knob → Auto level, play hard for 5 seconds — Input gain is set so
+  your guitar peaks at -12 dBFS, the level the factory presets are matched for. Warns if the interface clips or the
+  signal is too weak; Cancel and Reset to 0 dB in the same menu.
+- **Preset name in recording file names**: `GuitarTX 2026-12-18 21-05-33 Doom Rhythm Wet.wav` (re-amp and stems too).
 
 ### Changed
 - **All 120 factory presets level-matched**: each preset's Master Level is set from a loudness measurement
   (K-weighted, BS.1770) of a live riff and chords at a typical DI level. The spread went from 11 dB
   (-21.2 .. -10.2) to under 1 dB (-16.5 .. -15.8). Loud high-gain presets no longer hit the limiter all the time;
   clean and ambient presets are no longer quiet.
+- **Snapshot B level-matched too**: factory presets can set Master Level per snapshot. B is as loud as A, and where B
+  is the solo of a rhythm sound (Doom Rhythm, Tight Chug, Rectifier Wall, Classic Rock Stack and 10 more) it is
+  1.5 dB louder. Before, B ranged from -18 to -10 dB (Clean to Crush B was 6 dB louder than A).
 - A preset from an older session is not marked modified because of the new Master Level.
 - CI: GitHub Actions on Node.js 24 (actions/checkout v5, actions/upload-artifact v6); the test log is verbose.
 
 ### Tests
 - Stems: guitar / loop / drums separated sample-exact (error < 1e-5), equal lengths, 5 files.
 - Preset loudness: every factory preset rendered offline (main chain, parallel branches, Master) and kept within
-  -16 ± 1 dB; a machine-readable report (LOUD|category|name|loudness|peak|deviation) in the log.
+  -16 ± 1 dB, snapshot B within -17 .. -13.5 dB; machine-readable reports (LOUD / LOUDB) in the log.
+- File names: the preset name is cleaned of characters not allowed in file names.
 
 ## [0.5.2] - 2026-12-06
 
