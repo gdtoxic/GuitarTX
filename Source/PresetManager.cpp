@@ -2635,6 +2635,15 @@ void PresetManager::restoreCurrent(const juce::String& name, bool isFactory,
         if (savedState == nullptr)
             savedState = engine.createRackState();
     }
+    else if (baselineState != nullptr && baselineState->getStringAttribute("form") == "canonical")
+    {
+        // Эталон из прошлой версии без новых параметров (например, Level в Master, v0.5.3):
+        // если отличие только в них - пресет не изменён, эталон обновляем
+        auto current = engine.createRackState(true);
+
+        if (! current->isEquivalentTo(baselineState.get(), false) && matchesLegacyBaseline(*current, *baselineState))
+            baselineState = std::move(current);
+    }
 }
 
 std::unique_ptr<juce::XmlElement> PresetManager::createSavedState() const

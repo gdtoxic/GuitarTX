@@ -849,13 +849,28 @@ void MainComponent::toggleRecording()
     {
         recorder.stop();
 
-        juce::StringArray files;
+        const auto saved = recorder.getLastFiles();
 
-        for (const auto& file : { recorder.getLastDiFile(), recorder.getLastWetFile() })
-            if (file != juce::File())
+        // Стемы: имена длинные, поэтому в статусе - общее начало и список дорожек
+        if (saved.size() > 2)
+        {
+            juce::StringArray tracks;
+
+            for (const auto& file : saved)
+                tracks.add(file.getFileNameWithoutExtension().fromLastOccurrenceOf(" ", false, false));
+
+            showTransientStatus("Saved " + juce::String(saved.size()) + " tracks (" + tracks.joinIntoString(", ")
+                                + ") to " + recorder.getFolder().getFileName(), 8.0);
+        }
+        else
+        {
+            juce::StringArray files;
+
+            for (const auto& file : saved)
                 files.add(file.getFileName());
 
-        showTransientStatus("Saved: " + files.joinIntoString("  +  "), 8.0);
+            showTransientStatus("Saved: " + files.joinIntoString("  +  "), 8.0);
+        }
     }
     else
     {
@@ -888,6 +903,7 @@ void MainComponent::showRecorderMenu()
     menu.addSeparator();
     menu.addItem(10, "Record DI (dry input, mono)",       ! busy && options.recordWet, options.recordDi);
     menu.addItem(11, "Record Wet (processed, stereo)",    ! busy && options.recordDi,  options.recordWet);
+    menu.addItem(12, "Record stems: Guitar / Loop / Drums", ! busy, options.recordStems);
     menu.addSeparator();
     menu.addItem(20, "WAV 24-bit",          ! busy, options.format == Recorder::Format::pcm24);
     menu.addItem(21, "WAV 32-bit float",    ! busy, options.format == Recorder::Format::float32);
@@ -920,6 +936,7 @@ void MainComponent::showRecorderMenu()
                                case 3:  self.chooseReampFile();  return;
                                case 10: opts.recordDi  = ! opts.recordDi;  break;
                                case 11: opts.recordWet = ! opts.recordWet; break;
+                               case 12: opts.recordStems = ! opts.recordStems; break;
                                case 20: opts.format = Recorder::Format::pcm24;   break;
                                case 21: opts.format = Recorder::Format::float32; break;
                                case 31: opts.folder = juce::File(); break;

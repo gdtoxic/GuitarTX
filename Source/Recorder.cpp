@@ -42,6 +42,23 @@ private:
     Recorder& recorder;
 };
 
+// Отвод для стемов: сигнал проходит без изменений
+class Recorder::StemNode : public ProcessorBase
+{
+public:
+    StemNode(Recorder& owner, Stem stemToTap) : recorder(owner), stem(stemToTap) {}
+
+    const juce::String getName() const override { return "RecorderStem" + stemName(stem); }
+
+    void prepareToPlay(double, int) override {}
+
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override { recorder.processStem(stem, buffer); }
+
+private:
+    Recorder& recorder;
+    const Stem stem;
+};
+
 //==============================================================================
 Recorder::Recorder()
 {
@@ -64,6 +81,30 @@ Recorder::~Recorder()
 
 std::unique_ptr<ProcessorBase> Recorder::createInputNode()  { return std::make_unique<InputNode>(*this); }
 std::unique_ptr<ProcessorBase> Recorder::createOutputNode() { return std::make_unique<OutputNode>(*this); }
+std::unique_ptr<ProcessorBase> Recorder::createStemNode(Stem stem) { return std::make_unique<StemNode>(*this, stem); }
+
+juce::String Recorder::stemName(Stem stem)
+{
+    switch (stem)
+    {
+        case Stem::guitar: return "Guitar";
+        case Stem::loop:   return "Loop";
+        case Stem::drums:  return "Drums";
+    }
+
+    return {};
+}
+
+juce::Array<juce::File> Recorder::getLastFiles() const
+{
+    juce::Array<juce::File> files;
+
+    for (const auto& file : { lastDiFile, lastWetFile, lastStemFiles[0], lastStemFiles[1], lastStemFiles[2] })
+        if (file != juce::File())
+            files.add(file);
+
+    return files;
+}
 
 juce::File Recorder::getDefaultFolder()
 {
@@ -89,6 +130,7 @@ std::unique_ptr<juce::XmlElement> Recorder::createXml() const
     auto xml = std::make_unique<juce::XmlElement>(recorderTag);
     xml->setAttribute("recordDi",  options.recordDi);
     xml->setAttribute("recordWet", options.recordWet);
+    xml->setAttribute("stems",     options.recordStems);
     xml->setAttribute("format",    options.format == Format::float32 ? "float32" : "pcm24");
     xml->setAttribute("folder",    options.folder.getFullPathName());
     return xml;
@@ -102,6 +144,7 @@ void Recorder::restoreFromXml(const juce::XmlElement& xml)
     Options restored;
     restored.recordDi  = xml.getBoolAttribute("recordDi", true);
     restored.recordWet = xml.getBoolAttribute("recordWet", true);
+    restored.recordStems = xml.getBoolAttribute("stems", false);
     restored.format    = xml.getStringAttribute("format") == "float32" ? Format::float32 : Format::pcm24;
 
     const auto folder = xml.getStringAttribute("folder");
@@ -192,16 +235,43 @@ bool Recorder::start(juce::String& error)
             return false;
     }
 
+    std::array<std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter>, numStems> newStems;
+    std::array<juce::File, numStems> stemFiles;
+
+    // Ошибка на любой дорожке - закрываем и удаляем уже созданные файлы
+    auto abandon = [&]
+    {
+        newDi.reset();
+        newWet.reset();
+
+        for (auto& writer : newStems)
+            writer.reset();
+
+        for (const auto& file : { diFile, wetFile, stemFiles[0], stemFiles[1], stemFiles[2] })
+            if (file != juce::File())
+                file.deleteFile();
+
+        return false;
+    };
+
     if (options.recordWet || reamping.load())
     {
         wetFile = uniqueFile(base + " Wet");
         newWet  = createWriter(wetFile, 2, sampleRate, error);
 
         if (newWet == nullptr)
+            return abandon();
+    }
+
+    if (options.recordStems)
+    {
+        for (int i = 0; i < numStems; ++i)
         {
-            newDi.reset();
-            diFile.deleteFile();
-            return false;
+            stemFiles[(size_t) i] = uniqueFile(base + " " + stemName((Stem) i));
+            newStems[(size_t) i]  = createWriter(stemFiles[(size_t) i], 2, sampleRate, error);
+
+            if (newStems[(size_t) i] == nullptr)
+                return abandon();
         }
     }
 
@@ -213,10 +283,17 @@ bool Recorder::start(juce::String& error)
         wetWriter = std::move(newWet);
         activeDi  = diWriter.get();
         activeWet = wetWriter.get();
+
+        for (int i = 0; i < numStems; ++i)
+        {
+            stemWriters[(size_t) i] = std::move(newStems[(size_t) i]);
+            activeStems[(size_t) i] = stemWriters[(size_t) i].get();
+        }
     }
 
-    lastDiFile  = diFile;
-    lastWetFile = wetFile;
+    lastDiFile    = diFile;
+    lastWetFile   = wetFile;
+    lastStemFiles = stemFiles;
     recording   = true;
     requested.store(true);
 
@@ -232,6 +309,7 @@ void Recorder::stop()
     requested.store(false);
 
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> oldDi, oldWet;
+    std::array<std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter>, numStems> oldStems;
 
     {
         const juce::SpinLock::ScopedLockType lock(writerLock);
@@ -239,11 +317,20 @@ void Recorder::stop()
         activeWet = nullptr;
         oldDi  = std::move(diWriter);
         oldWet = std::move(wetWriter);
+
+        for (int i = 0; i < numStems; ++i)
+        {
+            activeStems[(size_t) i] = nullptr;
+            oldStems[(size_t) i]    = std::move(stemWriters[(size_t) i]);
+        }
     }
 
     // Деструкторы дописывают буфер на диск и закрывают файлы
     oldDi.reset();
     oldWet.reset();
+
+    for (auto& writer : oldStems)
+        writer.reset();
 
     recording = false;
 
@@ -352,6 +439,8 @@ void Recorder::prepare(double sampleRate, int maxBlockSize)
     currentBlockSize.store(juce::jmax(1, maxBlockSize));
 
     reampBuffer.setSize(2, juce::jmax(1, maxBlockSize), false, true, false);
+    stemPrevious.setSize(2, juce::jmax(1, maxBlockSize), false, true, false);
+    stemScratch.setSize(2, juce::jmax(1, maxBlockSize), false, true, false);
     transport.prepareToPlay(juce::jmax(1, maxBlockSize), sampleRate);
 }
 
@@ -411,4 +500,45 @@ void Recorder::processOutput(juce::AudioBuffer<float>& buffer)
         activeWet->write(channels, numSamples);
         samplesRecorded.fetch_add(numSamples);
     }
+}
+
+void Recorder::processStem(Stem stem, const juce::AudioBuffer<float>& buffer)
+{
+    const int numSamples  = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
+
+    if (! blockRecording || numSamples < 1 || numChannels < 1 || numSamples > stemPrevious.getNumSamples())
+        return;
+
+    const juce::SpinLock::ScopedLockType lock(writerLock);
+
+    if (activeStems[(size_t) Stem::guitar] == nullptr)   // стемы в этой записи не пишутся
+        return;
+
+    const float* input[2] { buffer.getReadPointer(0), buffer.getReadPointer(juce::jmin(1, numChannels - 1)) };
+
+    if (stem == Stem::guitar)
+    {
+        activeStems[(size_t) Stem::guitar]->write(input, numSamples);
+    }
+    else
+    {
+        // Вклад лупера / барабанов: этот отвод минус предыдущий
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            auto* out        = stemScratch.getWritePointer(ch);
+            const auto* prev = stemPrevious.getReadPointer(ch);
+
+            for (int i = 0; i < numSamples; ++i)
+                out[i] = input[ch][i] - prev[i];
+        }
+
+        const float* difference[2] { stemScratch.getReadPointer(0), stemScratch.getReadPointer(1) };
+
+        if (auto* writer = activeStems[(size_t) stem])
+            writer->write(difference, numSamples);
+    }
+
+    for (int ch = 0; ch < 2; ++ch)
+        stemPrevious.copyFrom(ch, 0, input[ch], numSamples);
 }

@@ -38,6 +38,7 @@
 #include "HarmonizerProcessor.h"
 #include "InputSampler.h"
 #include "EditHistory.h"
+#include "MasterProcessor.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -1027,6 +1028,57 @@ static void testRecorder()
                 recorder.getLastDiFile() == juce::File() ? "skipped" : "written", reampFile.getFileName().toRawUTF8());
     CHECK(reampErr < 1.0e-5f, "re-amp input differs from DI file");
     CHECK(recorder.getLastDiFile() == juce::File() && reampFile.existsAsFile(), "re-amp files");
+
+    // Стемы: гитара, луп и барабаны отдельными стерео-дорожками той же длины
+    {
+        Recorder stems;
+        Recorder::Options stemOptions = options;
+        stemOptions.recordStems = true;
+        stems.setOptions(stemOptions);
+
+        auto in = stems.createInputNode(), out = stems.createOutputNode();
+        auto tapGuitar = stems.createStemNode(Recorder::Stem::guitar);
+        auto tapLoop   = stems.createStemNode(Recorder::Stem::loop);
+        auto tapDrums  = stems.createStemNode(Recorder::Stem::drums);
+        in->prepareToPlay(sr, block); out->prepareToPlay(sr, block);
+
+        CHECK(stems.start(error), "stem recorder start: %s", error.toRawUTF8());
+
+        auto loopSignal  = [sr](int i) { return 0.3f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 330.0 * i / sr); };
+        auto drumSignal  = [sr](int i) { return 0.2f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 55.0 * i / sr); };
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int k = 0; k < block; ++k) { buf.setSample(0, k, signal(b * block + k)); buf.setSample(1, k, signal(b * block + k)); }
+            in->processBlock(buf, midi);
+            tapGuitar->processBlock(buf, midi);
+            for (int k = 0; k < block; ++k) { buf.addSample(0, k, loopSignal(b * block + k)); buf.addSample(1, k, loopSignal(b * block + k)); }
+            tapLoop->processBlock(buf, midi);
+            for (int k = 0; k < block; ++k) { buf.addSample(0, k, drumSignal(b * block + k)); buf.addSample(1, k, drumSignal(b * block + k)); }
+            tapDrums->processBlock(buf, midi);
+            out->processBlock(buf, midi);
+        }
+
+        stems.stop();
+
+        const auto files = stems.getLastFiles();
+        int ch = 0; double rate = 0;
+        const auto guitar = readWav(stems.getLastStemFile(Recorder::Stem::guitar), 1, ch, rate);
+        const auto loop   = readWav(stems.getLastStemFile(Recorder::Stem::loop),   0, ch, rate);
+        const auto drums  = readWav(stems.getLastStemFile(Recorder::Stem::drums),  1, ch, rate);
+
+        float stemErr = 0;
+        for (size_t i = 0; i < std::min({ guitar.size(), loop.size(), drums.size() }); ++i)
+            stemErr = std::max({ stemErr, std::abs(guitar[i] - signal((int) i)), std::abs(loop[i] - loopSignal((int) i)),
+                                 std::abs(drums[i] - drumSignal((int) i)) });
+
+        std::printf("Recorder stems: %d files, Guitar / Loop / Drums %zu / %zu / %zu samples, max error %.1e\n",
+                    files.size(), guitar.size(), loop.size(), drums.size(), stemErr);
+        CHECK(files.size() == 5, "DI + Wet + 3 stems expected, got %d files", files.size());
+        CHECK(guitar.size() == (size_t) (blocks * block) && loop.size() == guitar.size() && drums.size() == guitar.size(),
+              "stems must have the length of the recording");
+        CHECK(stemErr < 1.0e-5f, "stems must separate guitar, loop and drums");
+    }
 
     folder.deleteRecursively();
 }
@@ -3343,6 +3395,170 @@ static void testEditHistory()
     std::printf("Edit history: undo / redo / compare -> %s\n", failures == 0 ? "ok" : "see failures");
 }
 
+// Цель выравнивания громкости заводских пресетов
+static constexpr double loudnessTarget    = -18.0;
+static constexpr double loudnessTolerance = 1.5;
+static constexpr bool   enforceLoudness   = false;
+
+//==============================================================================
+// Громкость заводских пресетов: цепочка из пресета (как в AudioEngine: основная дорожка,
+// параллельные ветки от входа, сумма -> Master), вход - живой рифф и аккорды с пиком -12 dBFS.
+// Громкость - по BS.1770 (K-взвешивание, без гейта), dB относительно полной шкалы
+
+// Отрисовать состояние педалборда (формат createRackState) офлайн
+static juce::AudioBuffer<float> renderRack(const juce::XmlElement& rack, const std::vector<float>& input, double sr, int block)
+{
+    std::vector<std::unique_ptr<EffectBase>> mainChain, parallel;
+
+    for (auto* child : rack.getChildWithTagNameIterator("Effect"))
+    {
+        auto effect = EffectRegistry::create(child->getStringAttribute("type"));
+        if (effect == nullptr) continue;
+
+        if (auto* state = child->getFirstChildElement())
+            effect->loadState(juce::ValueTree::fromXml(*state));
+
+        const bool isParallel = child->getStringAttribute("lane") == "parallel"
+                             || EffectRegistry::isParallelOnly(child->getStringAttribute("type"));
+        (isParallel ? parallel : mainChain).push_back(std::move(effect));
+    }
+
+    MasterProcessor master;
+    if (auto* masterXml = rack.getChildByName("Master"))
+        if (auto* state = masterXml->getFirstChildElement())
+            master.loadState(juce::ValueTree::fromXml(*state));
+
+    auto prepare = [sr, block](EffectBase& e) { e.setPlayConfigDetails(2, 2, sr, block); e.prepareToPlay(sr, block); };
+    for (auto& e : mainChain) prepare(*e);
+    for (auto& e : parallel) prepare(*e);
+    prepare(master);
+
+    juce::AudioBuffer<float> out(2, (int) input.size());
+    juce::AudioBuffer<float> buf(2, block), branch(2, block), dry(2, block);
+    juce::MidiBuffer midi;
+
+    for (int start = 0; start < (int) input.size(); start += block)
+    {
+        const int n = juce::jmin(block, (int) input.size() - start);
+        buf.setSize(2, n, false, false, true);
+        branch.setSize(2, n, false, false, true);
+        dry.setSize(2, n, false, false, true);
+
+        for (int ch = 0; ch < 2; ++ch)
+            dry.copyFrom(ch, 0, input.data() + start, n);
+
+        buf.makeCopyOf(dry, true);
+        for (auto& e : mainChain) e->processBlock(buf, midi);
+
+        for (auto& e : parallel)
+        {
+            branch.makeCopyOf(dry, true);
+            e->processBlock(branch, midi);
+            for (int ch = 0; ch < 2; ++ch) buf.addFrom(ch, 0, branch, ch, 0, n);
+        }
+
+        master.processBlock(buf, midi);
+
+        for (int ch = 0; ch < 2; ++ch)
+            out.copyFrom(ch, start, buf, ch, 0, n);
+    }
+
+    return out;
+}
+
+// Громкость (K-взвешивание BS.1770, без гейта) и пик, начиная с skipSeconds
+static std::pair<double, double> measureLoudness(const juce::AudioBuffer<float>& audio, double sr, double skipSeconds)
+{
+    double power = 0.0, peak = 0.0;
+    const int from = juce::jmin(audio.getNumSamples(), (int) (skipSeconds * sr));
+    const int count = audio.getNumSamples() - from;
+
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+    {
+        juce::IIRFilter shelf, highPass;
+        shelf.setCoefficients(juce::IIRCoefficients::makeHighShelf(sr, 1681.0, 0.7071, 1.5849));
+        highPass.setCoefficients(juce::IIRCoefficients::makeHighPass(sr, 38.0, 0.5));
+
+        double sum = 0.0;
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+        {
+            const float x = audio.getSample(ch, i);
+            const float k = highPass.processSingleSampleRaw(shelf.processSingleSampleRaw(x));
+
+            if (i >= from)
+            {
+                sum += (double) k * k;
+                peak = std::max(peak, (double) std::abs(x));
+            }
+        }
+
+        power += count > 0 ? sum / count : 0.0;
+    }
+
+    return { -0.691 + 10.0 * std::log10(power + 1.0e-12), 20.0 * std::log10(peak + 1.0e-12) };
+}
+
+static void testPresetLoudness()
+{
+    const double sr = 48000.0;
+    const int block = 256;
+
+    // Вход: чаг-рифф, затем аккорды с длинным сустейном; пик -12 dBFS (типичный DI)
+    auto input = synthLiveRiff(120.0, 4, "X.xxX.xhx.xxC--.", 3, 6.0, 0.0005f, 11).audio;
+    const auto chords = synthLiveRiff(90.0, 4, "C-------X-------", 2, 6.0, 0.0005f, 12).audio;
+    input.insert(input.end(), chords.begin(), chords.end());
+
+    float inPeak = 0.0f;
+    for (auto v : input) inPeak = std::max(inPeak, std::abs(v));
+    for (auto& v : input) v *= 0.25f / inPeak;
+
+    AudioEngine engine;
+    PresetManager presets(engine);
+
+    struct Row { juce::String name, category; double loudness, peak; };
+    std::vector<Row> rows;
+
+    for (const auto& preset : presets.getPresets())
+    {
+        if (! preset.isFactory)
+            continue;
+
+        presets.loadPreset(preset);
+        const auto rack = engine.createRackState();
+        const auto audio = renderRack(*rack, input, sr, block);
+        const auto [loudness, peak] = measureLoudness(audio, sr, 0.3);
+
+        CHECK(std::isfinite(loudness), "%s: loudness is not finite", preset.name.toRawUTF8());
+        rows.push_back({ preset.name, preset.category, loudness, peak });
+    }
+
+    std::vector<double> values;
+    for (const auto& row : rows) values.push_back(row.loudness);
+    std::sort(values.begin(), values.end());
+    const double median = values.empty() ? 0.0 : values[values.size() / 2];
+
+    std::printf("\nPreset loudness (K-weighted, dBFS), median %.1f, min %.1f, max %.1f, %zu presets\n",
+                median, values.empty() ? 0.0 : values.front(), values.empty() ? 0.0 : values.back(), rows.size());
+
+    // Машиночитаемые строки: LOUD|категория|имя|громкость|пик|отклонение от цели
+    for (const auto& row : rows)
+        std::printf("LOUD|%s|%s|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(),
+                    row.loudness, row.peak, row.loudness - loudnessTarget);
+
+    int outside = 0;
+    for (const auto& row : rows)
+        if (std::abs(row.loudness - loudnessTarget) > loudnessTolerance)
+            ++outside;
+
+    std::printf("Preset loudness: target %.1f +- %.1f dB, outside %d of %zu\n", loudnessTarget, loudnessTolerance, outside, rows.size());
+
+    if (enforceLoudness)
+        for (const auto& row : rows)
+            CHECK(std::abs(row.loudness - loudnessTarget) <= loudnessTolerance,
+                  "preset '%s' loudness %.1f dB, target %.1f +- %.1f", row.name.toRawUTF8(), row.loudness,
+                  loudnessTarget, loudnessTolerance);
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -3396,6 +3612,8 @@ int main()
     testEditHistory();
     stage("testSorting");
     testSorting();
+    stage("testPresetLoudness");
+    testPresetLoudness();
     stage("testStressAllEffects");
     testStressAllEffects();
     std::printf(failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);

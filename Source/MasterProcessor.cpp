@@ -37,7 +37,8 @@ MasterProcessor::MasterProcessor()
       releaseMs  (getParameterValue("release")),
       makeupDb   (getParameterValue("makeup")),
       limiterOn  (getParameterValue("limiterOn")),
-      ceilingDb  (getParameterValue("ceiling"))
+      ceilingDb  (getParameterValue("ceiling")),
+      levelDb    (getParameterValue("level"))
 {
 }
 
@@ -45,6 +46,7 @@ EffectBase::Layout MasterProcessor::createLayout()
 {
     Layout layout;
 
+    layout.add(makeFloatParameter("level",     "Level",     -24.0f,   12.0f, 0.1f,   0.0f, "dB", 1));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { "compOn", 1 }, "Comp", true));
     layout.add(makeFloatParameter("threshold", "Threshold", -40.0f,    0.0f, 0.5f, -18.0f, "dB", 1));
     layout.add(makeFloatParameter("ratio",     "Ratio",       1.0f,   20.0f, 0.1f,   4.0f, ":1", 1, 4.0f));
@@ -68,6 +70,9 @@ void MasterProcessor::prepareEffect(double newSampleRate, int)
 {
     sampleRate = newSampleRate;
     lookahead  = juce::jmax(1, juce::roundToInt(lookaheadSeconds * sampleRate));
+
+    levelGain.reset(sampleRate, 0.05);
+    levelGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(levelDb.load()));
 
     for (auto& line : delayLine)
         line.assign((size_t) lookahead + 1, 0.0f);
@@ -114,6 +119,7 @@ void MasterProcessor::processEffect(juce::AudioBuffer<float>& buffer)
     const float threshold        = thresholdDb.load();
     const float compRatio        = juce::jmax(1.0f, ratio.load());
     const float makeup           = juce::Decibels::decibelsToGain(makeupDb.load());
+    levelGain.setTargetValue(juce::Decibels::decibelsToGain(levelDb.load()));
     const float ceiling          = juce::Decibels::decibelsToGain(ceilingDb.load());
 
     const float compAttack   = timeCoef(attackMs.load(), sampleRate);
@@ -130,6 +136,12 @@ void MasterProcessor::processEffect(juce::AudioBuffer<float>& buffer)
 
     for (int i = 0; i < numSamples; ++i)
     {
+        // --- Громкость пресета (до компрессора: лимитер ловит пики после неё)
+        const float level = levelGain.getNextValue();
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            data[ch][i] *= level;
+
         // --- Компрессор (связанный детектор: максимум по каналам)
         float compGain = 1.0f;
 

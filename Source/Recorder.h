@@ -1,13 +1,22 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include "ProcessorBase.h"
 
-// Рекордер для re-amp: два WAV-файла одинаковой длины с общим началом.
+// Рекордер: WAV-файлы одинаковой длины с общим началом - их можно сразу класть на дорожки в DAW.
 //
 //   DI  - сухая гитара прямо со входа (моно, до тюнера и Input gain)
 //   Wet - то, что звучит на выходе (стерео, после Master и Output)
+//   Стемы (по желанию, стерео, до ручки Output):
+//     Guitar - обработанная гитара без лупа и барабанов
+//     Loop   - только лупер
+//     Drums  - только барабаны
+//   Guitar + Loop + Drums = Wet до ручки Output.
 //
+// Стемы снимаются тремя узлами-отводами в цепочке: после Fade (гитара), после Looper
+// и после Drums. Лупер и барабаны только добавляют свой звук к проходящему сигналу,
+// поэтому их дорожки - разность соседних отводов (без задержек, сэмпл в сэмпл).
 // Запись на диск - в фоновом потоке (ThreadedWriter), аудиопоток только копирует сэмплы.
 // Старт и стоп применяются на границе блока одновременно для обоих файлов.
 //
@@ -23,8 +32,9 @@ public:
 
     struct Options
     {
-        bool       recordDi  = true;
-        bool       recordWet = true;
+        bool       recordDi    = true;
+        bool       recordWet   = true;
+        bool       recordStems = false;   // Guitar / Loop / Drums
         Format     format    = Format::pcm24;
         juce::File folder;   // пусто = Документы\GuitarTX\Recordings
     };
@@ -51,6 +61,15 @@ public:
     juce::File getLastDiFile() const  { return lastDiFile; }
     juce::File getLastWetFile() const { return lastWetFile; }
 
+    enum class Stem { guitar = 0, loop = 1, drums = 2 };
+    static constexpr int numStems = 3;
+    static juce::String stemName(Stem stem);
+
+    juce::File getLastStemFile(Stem stem) const { return lastStemFiles[(size_t) stem]; }
+
+    // Все файлы последней записи по порядку: DI, Wet, Guitar, Loop, Drums
+    juce::Array<juce::File> getLastFiles() const;
+
     // --- Re-amp: проиграть DI-файл через риг и записать результат
     bool   startReamp(const juce::File& diFile, juce::String& error);
     void   stopReamp();
@@ -64,15 +83,20 @@ public:
     // --- Узлы графа
     class InputNode;
     class OutputNode;
+    class StemNode;
 
     std::unique_ptr<ProcessorBase> createInputNode();
     std::unique_ptr<ProcessorBase> createOutputNode();
+
+    // Отводы для стемов: guitar - после Fade, loop - после Looper, drums - после Drums
+    std::unique_ptr<ProcessorBase> createStemNode(Stem stem);
 
 private:
     // Аудиопоток
     void prepare(double sampleRate, int maxBlockSize);
     void processInput(juce::AudioBuffer<float>& buffer);
     void processOutput(juce::AudioBuffer<float>& buffer);
+    void processStem(Stem stem, const juce::AudioBuffer<float>& buffer);
 
     void timerCallback() override;
 
@@ -89,6 +113,11 @@ private:
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> diWriter, wetWriter;
     juce::AudioFormatWriter::ThreadedWriter* activeDi  = nullptr;
     juce::AudioFormatWriter::ThreadedWriter* activeWet = nullptr;
+    std::array<std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter>, numStems> stemWriters;
+    std::array<juce::AudioFormatWriter::ThreadedWriter*, numStems> activeStems {};
+
+    // Аудиопоток: сигнал предыдущего отвода (для разности) и сама разность
+    juce::AudioBuffer<float> stemPrevious, stemScratch;
 
     std::atomic<bool>   requested { false };   // message thread -> аудиопоток
     bool                blockRecording = false; // только аудиопоток: защёлкивается в начале блока
@@ -98,6 +127,7 @@ private:
 
     bool       recording = false;
     juce::File lastDiFile, lastWetFile;
+    std::array<juce::File, numStems> lastStemFiles;
 
     // Re-amp
     juce::AudioFormatManager formats;
