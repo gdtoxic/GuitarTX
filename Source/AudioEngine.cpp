@@ -103,6 +103,9 @@ void AudioEngine::createGraph()
 
     recorderInNode  = graph.addNode(recorder.createInputNode(),  std::nullopt, UpdateKind::none);
     recorderOutNode = graph.addNode(recorder.createOutputNode(), std::nullopt, UpdateKind::none);
+    stemGuitarNode  = graph.addNode(recorder.createStemNode(Recorder::Stem::guitar), std::nullopt, UpdateKind::none);
+    stemLoopNode    = graph.addNode(recorder.createStemNode(Recorder::Stem::loop),   std::nullopt, UpdateKind::none);
+    stemDrumsNode   = graph.addNode(recorder.createStemNode(Recorder::Stem::drums),  std::nullopt, UpdateKind::none);
 
     sampler  = addFixedNode(std::make_unique<InputSampler>(),           samplerNode);
     meterIn  = addFixedNode(std::make_unique<MeterProcessor>("MeterIn"),  meterInNode);
@@ -129,7 +132,7 @@ void AudioEngine::rebuildConnections()
         graph.removeConnection(connection, UpdateKind::none);
 
     std::vector<Node::Ptr> chain;
-    chain.reserve(rack.size() + 13);
+    chain.reserve(rack.size() + 16);
 
     chain.push_back(samplerNode);       // сэмплер: вместо гитары звучит сэмпл на высоте сыгранной ноты
     chain.push_back(recorderInNode);
@@ -140,8 +143,11 @@ void AudioEngine::rebuildConnections()
     chain.insert(chain.end(), rack.begin(), rack.end());
     chain.push_back(masterNode);
     chain.push_back(fadeNode);         // глушит только гитару: луп и барабаны не прерываются при смене пресета
+    chain.push_back(stemGuitarNode);   // стемы рекордера: гитара / + луп / + барабаны
     chain.push_back(looperNode);
+    chain.push_back(stemLoopNode);
     chain.push_back(drumsNode);
+    chain.push_back(stemDrumsNode);
     chain.push_back(outputGainNode);
     chain.push_back(meterOutNode);
     chain.push_back(recorderOutNode);

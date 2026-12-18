@@ -26,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Version
         id: version
@@ -46,7 +46,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure -V
 
       - name: Package
         id: package
@@ -72,7 +72,7 @@ jobs:
           "dir=$dir"   >> $env:GITHUB_OUTPUT
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GuitarTX-${{ steps.version.outputs.name }}-win64
           path: ${{ steps.package.outputs.dir }}

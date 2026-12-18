@@ -174,6 +174,26 @@ private:
     // Входной/выходной gain и индикаторы
     juce::Label  inputLabel, outputLabel;
     juce::Slider inputKnob, outputKnob;
+
+    // Auto level: 5 секунд игры -> Input gain так, чтобы пик был -12 dBFS
+    // (уровень, под который выровнены заводские пресеты). ПКМ по ручке IN
+    static constexpr float inputTargetPeakDb = -12.0f;
+    static constexpr int   calibrationTicksTotal = 150;   // 5 с при таймере 30 Гц
+
+    struct ClickListener : public juce::MouseListener
+    {
+        std::function<void(const juce::MouseEvent&)> onDown;
+        void mouseDown(const juce::MouseEvent& e) override { if (onDown != nullptr) onDown(e); }
+    };
+
+    ClickListener inputClicks;
+    bool  calibratingInput = false;
+    int   calibrationTicks = 0;
+    float calibrationPeak  = 0.0f;
+
+    void showInputMenu();
+    void startInputCalibration();
+    void finishInputCalibration();
     LevelMeter inputMeter  { "IN" };
     LevelMeter outputMeter { "OUT" };
     juce::TextButton masterButton { "MASTER" };

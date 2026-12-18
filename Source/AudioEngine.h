@@ -17,7 +17,7 @@
 //
 // Граф:
 //                                           +-> [основная цепочка] ---------+
-//   Input -> Sampler -> RecIn -> Listen -> MeterIn -> Tuner -> InputGain +              +-> Master -> Fade -> Looper -> Drums -> OutputGain -> MeterOut -> RecOut -> Output
+//   Input -> Sampler -> RecIn -> Listen -> MeterIn -> Tuner -> InputGain +              +-> Master -> Fade -> [Guitar] -> Looper -> [Loop] -> Drums -> [Drums] -> OutputGain -> MeterOut -> RecOut -> Output
 //                                           +-> [параллельный эффект 1] ----+
 //                                           +-> [параллельный эффект 2] ----+
 //
@@ -157,7 +157,7 @@ private:
     juce::String lastDeviceError;
 
     Node::Ptr audioInputNode, audioOutputNode;
-    Node::Ptr recorderInNode, recorderOutNode;
+    Node::Ptr recorderInNode, recorderOutNode, stemGuitarNode, stemLoopNode, stemDrumsNode;
     Node::Ptr samplerNode, listenNode, looperNode, meterInNode, tunerNode, gainNode, masterNode, drumsNode, outputGainNode, fadeNode, meterOutNode;
 
     MeterProcessor* meterIn  = nullptr;

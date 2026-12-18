@@ -87,6 +87,15 @@ MainComponent::MainComponent()
 
     inputKnob.setValue(audioEngine.getInputGainDb(), juce::dontSendNotification);
     inputKnob.onValueChange = [this] { audioEngine.setInputGainDb((float) inputKnob.getValue()); };
+    inputKnob.setTooltip("Input gain. Right-click: Auto level - play for 5 seconds, the gain sets itself");
+
+    inputClicks.onDown = [this](const juce::MouseEvent& e)
+    {
+        if (e.mods.isPopupMenu())
+            showInputMenu();
+    };
+    inputKnob.addMouseListener(&inputClicks, true);
+    inputLabel.addMouseListener(&inputClicks, false);
 
     outputKnob.setValue(audioEngine.getOutputGainDb(), juce::dontSendNotification);
     outputKnob.onValueChange = [this] { audioEngine.setOutputGainDb((float) outputKnob.getValue()); };
@@ -167,6 +176,9 @@ MainComponent::~MainComponent()
 
     if (shortcutTarget != nullptr)
         shortcutTarget->removeKeyListener(&shortcuts);
+
+    inputKnob.removeMouseListener(&inputClicks);
+    inputLabel.removeMouseListener(&inputClicks);
     audioEngine.getDeviceManager().removeChangeListener(this);
 
     // Дописать файлы, пока движок жив
@@ -849,17 +861,34 @@ void MainComponent::toggleRecording()
     {
         recorder.stop();
 
-        juce::StringArray files;
+        const auto saved = recorder.getLastFiles();
 
-        for (const auto& file : { recorder.getLastDiFile(), recorder.getLastWetFile() })
-            if (file != juce::File())
+        // Стемы: имена длинные, поэтому в статусе - общее начало и список дорожек
+        if (saved.size() > 2)
+        {
+            juce::StringArray tracks;
+
+            for (const auto& file : saved)
+                tracks.add(file.getFileNameWithoutExtension().fromLastOccurrenceOf(" ", false, false));
+
+            showTransientStatus("Saved " + juce::String(saved.size()) + " tracks (" + tracks.joinIntoString(", ")
+                                + ") to " + recorder.getFolder().getFileName(), 8.0);
+        }
+        else
+        {
+            juce::StringArray files;
+
+            for (const auto& file : saved)
                 files.add(file.getFileName());
 
-        showTransientStatus("Saved: " + files.joinIntoString("  +  "), 8.0);
+            showTransientStatus("Saved: " + files.joinIntoString("  +  "), 8.0);
+        }
     }
     else
     {
         juce::String error;
+
+        recorder.setTakeName(presetManager.getCurrentName());
 
         if (recorder.start(error))
             showTransientStatus("Recording to " + recorder.getFolder().getFullPathName(), 3.0);
@@ -888,6 +917,7 @@ void MainComponent::showRecorderMenu()
     menu.addSeparator();
     menu.addItem(10, "Record DI (dry input, mono)",       ! busy && options.recordWet, options.recordDi);
     menu.addItem(11, "Record Wet (processed, stereo)",    ! busy && options.recordDi,  options.recordWet);
+    menu.addItem(12, "Record stems: Guitar / Loop / Drums", ! busy, options.recordStems);
     menu.addSeparator();
     menu.addItem(20, "WAV 24-bit",          ! busy, options.format == Recorder::Format::pcm24);
     menu.addItem(21, "WAV 32-bit float",    ! busy, options.format == Recorder::Format::float32);
@@ -920,6 +950,7 @@ void MainComponent::showRecorderMenu()
                                case 3:  self.chooseReampFile();  return;
                                case 10: opts.recordDi  = ! opts.recordDi;  break;
                                case 11: opts.recordWet = ! opts.recordWet; break;
+                               case 12: opts.recordStems = ! opts.recordStems; break;
                                case 20: opts.format = Recorder::Format::pcm24;   break;
                                case 21: opts.format = Recorder::Format::float32; break;
                                case 31: opts.folder = juce::File(); break;
@@ -971,6 +1002,8 @@ void MainComponent::chooseReampFile()
                                       return;
 
                                   juce::String error;
+
+                                  safeThis->audioEngine.getRecorder().setTakeName(safeThis->presetManager.getCurrentName());
 
                                   if (safeThis->audioEngine.getRecorder().startReamp(file, error))
                                       safeThis->showTransientStatus("Re-amp: " + file.getFileName()
@@ -1437,6 +1470,81 @@ void MainComponent::onRackSelection(RackComponent& source, EffectBase* effect)
     showPanelFor(effect);
 }
 
+//==============================================================================
+// Auto level входа
+void MainComponent::showInputMenu()
+{
+    juce::PopupMenu menu;
+
+    if (calibratingInput)
+        menu.addItem(2, "Cancel Auto level");
+    else
+        menu.addItem(1, "Auto level: play for 5 seconds");
+
+    menu.addItem(3, "Reset to 0 dB", ! calibratingInput);
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&inputKnob),
+                       [safeThis](int result)
+                       {
+                           if (safeThis == nullptr)
+                               return;
+
+                           if (result == 1)
+                               safeThis->startInputCalibration();
+
+                           if (result == 2)
+                           {
+                               safeThis->calibratingInput = false;
+                               safeThis->inputLabel.setText("IN", juce::dontSendNotification);
+                               safeThis->showTransientStatus("Auto level cancelled", 3.0);
+                           }
+
+                           if (result == 3)
+                               safeThis->inputKnob.setValue(0.0, juce::sendNotificationSync);
+                       });
+}
+
+void MainComponent::startInputCalibration()
+{
+    calibratingInput = true;
+    calibrationTicks = 0;
+    calibrationPeak  = 0.0f;
+    inputLabel.setText("AUTO 5", juce::dontSendNotification);
+    showTransientStatus("Auto level: play hard for 5 seconds - riffs and full chords, as loud as you play", 5.5);
+}
+
+void MainComponent::finishInputCalibration()
+{
+    calibratingInput = false;
+    inputLabel.setText("IN", juce::dontSendNotification);
+
+    // Пик до ручки IN: сколько нужно добавить, чтобы попасть в цель
+    const float peakDb = juce::Decibels::gainToDecibels(calibrationPeak, -100.0f);
+
+    if (peakDb < -60.0f)
+    {
+        showTransientStatus("Auto level: no signal - check the guitar cable and the input in Audio settings", 8.0);
+        return;
+    }
+
+    const auto range = inputKnob.getRange();
+    const float wanted = inputTargetPeakDb - peakDb;
+    const float gain = (float) juce::jlimit(range.getStart(), range.getEnd(), (double) wanted);
+
+    inputKnob.setValue(std::round(gain * 2.0f) / 2.0f, juce::sendNotificationSync);
+
+    juce::String message = "Auto level: input " + juce::String(gain >= 0.0f ? "+" : "") + juce::String(gain, 1) + " dB";
+
+    if (peakDb > -1.0f)
+        message += " - your interface input is clipping, turn its gain down and run Auto level again";
+    else if (wanted > (float) range.getEnd())
+        message += " - the signal is weak, turn the interface gain up and run Auto level again";
+
+    showTransientStatus(message, 8.0);
+}
+
 void MainComponent::setupKnob(juce::Slider& knob, juce::Label& label, const juce::String& name)
 {
     label.setText(name, juce::dontSendNotification);
@@ -1663,8 +1771,19 @@ void MainComponent::timerCallback()
     // Быстрая атака, плавное падение
     const float decay = 0.88f;
 
-    inputDisplay  = juce::jmax(audioEngine.getAndResetInputPeak(),
-                               inputDisplay * decay);
+    const float inputPeak = audioEngine.getAndResetInputPeak();
+    inputDisplay  = juce::jmax(inputPeak, inputDisplay * decay);
+
+    if (calibratingInput)
+    {
+        calibrationPeak = juce::jmax(calibrationPeak, inputPeak);
+
+        if (++calibrationTicks % 30 == 0)
+            inputLabel.setText("AUTO " + juce::String((calibrationTicksTotal - calibrationTicks) / 30), juce::dontSendNotification);
+
+        if (calibrationTicks >= calibrationTicksTotal)
+            finishInputCalibration();
+    }
     outputDisplay = juce::jmax(audioEngine.getAndResetOutputPeak(),
                                outputDisplay * decay);
 
