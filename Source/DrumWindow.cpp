@@ -2,6 +2,7 @@
 #include "GuitarTXLookAndFeel.h"
 #include "HeaderWidgets.h"
 #include "GlitchProcessor.h"
+#include "UiText.h"
 
 namespace
 {
@@ -172,14 +173,14 @@ public:
         addAndMakeVisible(nameButton);
 
         menuButton.setButtonText(juce::String::charToString(0x25be));
-        menuButton.setTooltip("Load your own sample / back to the synthesized sound");
+        menuButton.setTooltip(u8text("Свой сэмпл на дорожку / вернуть синтезированный звук"));
         menuButton.onClick = [this] { if (openMenu) openMenu(*this); };
         addAndMakeVisible(menuButton);
 
         muteButton.setButtonText("M");
         muteButton.setClickingTogglesState(true);
         muteButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour::fromRGB(200, 40, 40));
-        muteButton.setTooltip("Mute");
+        muteButton.setTooltip(u8text("Заглушить дорожку"));
         muteButton.onClick = [this] { drums.getTrack(index).mute.store(muteButton.getToggleState()); };
         addAndMakeVisible(muteButton);
 
@@ -208,8 +209,8 @@ public:
         const auto sample = drums.getSampleFile(index);
         const bool custom = sample != juce::File();
         nameButton.setColour(juce::TextButton::textColourOffId, custom ? GuitarTXLookAndFeel::accent : juce::Colours::white);
-        nameButton.setTooltip(custom ? "Sample: " + sample.getFullPathName() + "\nClick to preview"
-                                     : "Synthesized sound. Click to preview");
+        nameButton.setTooltip(custom ? u8text("Сэмпл: ") + sample.getFullPathName() + u8text("\nКлик - прослушать")
+                                     : u8text("Синтезированный звук. Клик - прослушать"));
     }
 
     void resized() override
@@ -252,98 +253,30 @@ class DrumWindow::Content : public juce::Component,
                             private juce::Timer
 {
 public:
+    // Откуда берётся бит: свой / заводской паттерн, генератор по стилю или по сыгранному риффу
+    enum class Tab { pattern = 0, generate = 1, riff = 2 };
+
     Content(DrumMachine& drumsToUse, DrumLibrary& libraryToUse, DrumAssistant& assistantToUse,
             std::function<juce::File()> lastDi)
         : drums(drumsToUse), library(libraryToUse), assistant(assistantToUse), lastDiFile(std::move(lastDi))
     {
-        // --- Сбивки
-        setupLabel(fillLabel, "Fill");
-        fillBox.addItem("Off", 1);
-        for (int n : { 2, 4, 8 })
-            fillBox.addItem("every " + juce::String(n), n);
-        fillBox.setTooltip("Fill: a break at the end of every N-th pattern loop, then a crash");
-        fillBox.onChange = [this] { drums.setFillEvery(fillBox.getSelectedId() == 1 ? 0 : fillBox.getSelectedId()); };
-        addAndMakeVisible(fillBox);
-
-        newFillButton.setTooltip("Another fill variant");
-        newFillButton.onClick = [this] { drums.newFill(); };
-        addAndMakeVisible(newFillButton);
-
-        // --- Рифф и генерация
-        listenButton.setClickingTogglesState(false);
-        listenButton.setAccentColour(GuitarTXLookAndFeel::recordRed);
-        listenButton.setIconColour(GuitarTXLookAndFeel::recordRed);
-        listenButton.setTooltip("LISTEN: play your riff from the downbeat (1-2 bars), stop playing - "
-                                "the tempo and a matching beat are set automatically. Esc cancels");
-        listenButton.onClick = [this] { assistant.toggleListen(); updateAssistant(); };
-        addAndMakeVisible(listenButton);
-
-        fileButton.setTooltip("Analyze a riff from a WAV / AIFF / FLAC file. "
-                              "Every LISTEN take is saved to Documents\\GuitarTX\\Recordings\\Listen (last 30)");
-        fileButton.onClick = [this] { chooseRiffFile(); };
-        addAndMakeVisible(fileButton);
-
-        lastDiButton.setTooltip("Analyze the last DI recording (REC)");
-        lastDiButton.onClick = [this]
-        {
-            const auto file = lastDiFile ? lastDiFile() : juce::File();
-
-            if (file.existsAsFile())
-                assistant.analyzeFile(file);
-            else
-                statusLabel.setText("No DI recording yet: record your riff with REC first", juce::dontSendNotification);
-        };
-        addAndMakeVisible(lastDiButton);
-
-        followButton.setClickingTogglesState(true);
-        followButton.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent);
-        followButton.setTooltip("FOLLOW: drums start with your first note and keep adjusting tempo and timing "
-                                "to your playing (steady playing, within ~30 % of the set tempo)");
-        followButton.onClick = [this] { drums.setFollow(followButton.getToggleState()); updateAssistant(); };
-        addAndMakeVisible(followButton);
-
-        setupLabel(styleLabel, "Style");
-        styleBox.addItemList(DrumGenerator::styleNames(), 1);
-        styleBox.onChange = [this] { drums.setStyle((DrumMachine::Style) (styleBox.getSelectedId() - 1)); };
-        addAndMakeVisible(styleBox);
-
-        setupLabel(densityLabel, "Density");
-        densitySlider.setSliderStyle(juce::Slider::LinearBar);
-        densitySlider.setRange(0.0, 100.0, 1.0);
-        densitySlider.setTextValueSuffix(" %");
-        densitySlider.setDoubleClickReturnValue(true, 60.0);
-        densitySlider.onValueChange = [this] { drums.setDensity((float) densitySlider.getValue() / 100.0f); };
-        addAndMakeVisible(densitySlider);
-
-        generateButton.setTooltip("New pattern in this style (from your riff if RIFF is on). Every click - a new variant");
-        generateButton.onClick = [this] { assistant.generate(); };
-        addAndMakeVisible(generateButton);
-
-        varyButton.setTooltip("Vary the current pattern: kick moves, ghost notes, hats - the backbeat stays");
-        varyButton.onClick = [this] { assistant.vary(); };
-        addAndMakeVisible(varyButton);
-
-        riffButton.setClickingTogglesState(true);
-        riffButton.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent);
-        riffButton.setTooltip("Generate from the last analyzed riff (kick follows the riff)");
-        riffButton.onClick = [this] { assistant.useRiff = riffButton.getToggleState(); };
-        addAndMakeVisible(riffButton);
-
         setWantsKeyboardFocus(true);
 
+        // --- Воспроизведение (всегда сверху)
         playButton.setClickingTogglesState(true);
-        playButton.setTooltip("Play / Stop (Space)");
+        playButton.setTooltip(u8text("Старт / стоп (пробел)"));
         playButton.onClick = [this] { drums.setPlaying(playButton.getToggleState()); updateTransport(); };
         addAndMakeVisible(playButton);
 
         tempoSlider.setSliderStyle(juce::Slider::LinearBar);
         tempoSlider.setRange(GlobalTempo::minBpm, GlobalTempo::maxBpm, 1.0);
         tempoSlider.setTextValueSuffix(" BPM");
-        tempoSlider.setTooltip("Global tempo: drums and Glitch pedals with Sync");
+        tempoSlider.setTooltip(u8text("Общий темп: барабаны, лупер и Glitch с Sync"));
         tempoSlider.onValueChange = [this] { GlobalTempo::get().setBpm(tempoSlider.getValue()); };
         addAndMakeVisible(tempoSlider);
 
-        tapButton.setTooltip("Tap the beat: 2+ taps set the tempo");
+        tapButton.setButtonText("Tap");
+        tapButton.setTooltip(u8text("Простучи долю: 2 и больше нажатий задают темп"));
         tapButton.onClick = [this]
         {
             if (const auto bpm = tapTempo.tap(juce::Time::getMillisecondCounterHiRes()))
@@ -354,12 +287,13 @@ public:
         };
         addAndMakeVisible(tapButton);
 
-        setupLabel(kitLabel, "Kit");
+        setupLabel(kitLabel, u8text("Набор"));
         kitBox.addItemList(DrumSynth::kitNames(), 1);
+        kitBox.setTooltip(u8text("Звучание барабанов (свой WAV на дорожке - меню рядом с её именем)"));
         kitBox.onChange = [this] { drums.setKit((DrumMachine::Kit) (kitBox.getSelectedId() - 1)); };
         addAndMakeVisible(kitBox);
 
-        setupLabel(levelLabel, "Level");
+        setupLabel(levelLabel, u8text("Громкость"));
         levelSlider.setSliderStyle(juce::Slider::LinearBar);
         levelSlider.setRange(-60.0, 6.0, 0.5);
         levelSlider.setSkewFactorFromMidPoint(-12.0);
@@ -368,33 +302,76 @@ public:
         levelSlider.onValueChange = [this] { drums.setLevelDb((float) levelSlider.getValue()); };
         addAndMakeVisible(levelSlider);
 
-        // --- Паттерн
+        setupLabel(fillLabel, u8text("Сбивка"));
+        fillBox.addItem(u8text("нет"), 1);
+        for (int n : { 2, 4, 8 })
+            fillBox.addItem(u8text("каждый ") + juce::String(n) + u8text("-й"), n);
+        fillBox.setTooltip(u8text("Сбивка в конце каждого N-го повтора паттерна, после неё - тарелка"));
+        fillBox.onChange = [this] { drums.setFillEvery(fillBox.getSelectedId() == 1 ? 0 : fillBox.getSelectedId()); };
+        addAndMakeVisible(fillBox);
+
+        newFillButton.setButtonText(u8text("Другая"));
+        newFillButton.setTooltip(u8text("Другой вариант сбивки"));
+        newFillButton.onClick = [this] { drums.newFill(); };
+        addAndMakeVisible(newFillButton);
+
+        followButton.setButtonText(u8text("Следовать за мной"));
+        followButton.setTooltip(u8text("Барабаны вступают с первой сыгранной ноты и дальше подстраивают "
+                                       "темп и долю под твою игру (ровная игра, в пределах ~30 % от темпа)"));
+        followButton.onClick = [this] { drums.setFollow(followButton.getToggleState()); updateAssistant(); };
+        addAndMakeVisible(followButton);
+
+        // --- Вкладки: откуда берётся бит
+        const std::array<juce::String, 3> tabNames { u8text("Паттерн"), u8text("Сгенерировать"), u8text("Из риффа") };
+        const std::array<juce::String, 3> tabTips {
+            u8text("Готовые и свои паттерны, ручная правка сетки"),
+            u8text("Новый бит по стилю - каждый раз другой"),
+            u8text("Сыграй рифф - темп и бит подберутся под него") };
+
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& tab = tabButtons[(size_t) i];
+            tab.setButtonText(tabNames[(size_t) i]);
+            tab.setTooltip(tabTips[(size_t) i]);
+            tab.setClickingTogglesState(true);
+            tab.setRadioGroupId(4701);
+            tab.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent.darker(0.3f));
+            tab.setConnectedEdges((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+            tab.onClick = [this, i] { if (tabButtons[(size_t) i].getToggleState()) showTab((Tab) i); };
+            addAndMakeVisible(tab);
+        }
+
+        // --- Вкладка "Паттерн"
         prevButton.onClick = [this] { stepPattern(-1); };
         nextButton.onClick = [this] { stepPattern(1); };
-        addAndMakeVisible(prevButton);
-        addAndMakeVisible(nextButton);
+        addChildComponent(prevButton);
+        addChildComponent(nextButton);
 
-        patternBox.setTooltip("Pattern. While playing, a new pattern starts at the next bar");
+        patternBox.setTooltip(u8text("Паттерн. Во время игры новый включается с начала следующего такта"));
         patternBox.onChange = [this] { loadSelectedPattern(); };
-        addAndMakeVisible(patternBox);
+        addChildComponent(patternBox);
 
+        saveButton.setButtonText(u8text("Сохранить..."));
+        deleteButton.setButtonText(u8text("Удалить"));
+        clearButton.setButtonText(u8text("Очистить"));
         saveButton.onClick = [this] { askSaveName(); };
         deleteButton.onClick = [this] { askDelete(); };
         clearButton.onClick = [this] { edit([](DrumPattern& p) { p.clear(); }); };
-        addAndMakeVisible(saveButton);
-        addAndMakeVisible(deleteButton);
-        addAndMakeVisible(clearButton);
+        clearButton.setTooltip(u8text("Стереть все удары в сетке"));
+        addChildComponent(saveButton);
+        addChildComponent(deleteButton);
+        addChildComponent(clearButton);
 
-        setupLabel(gridLabel, "Grid");
+        setupLabel(gridLabel, u8text("Сетка"), false);
         gridBox.addItemList(DrumPattern::gridNames(), 1);
         gridBox.onChange = [this]
         {
             const auto newGrid = (DrumPattern::Grid) (gridBox.getSelectedId() - 1);
             edit([newGrid](DrumPattern& p) { p.grid = newGrid; });
         };
-        addAndMakeVisible(gridBox);
+        addChildComponent(gridBox);
 
-        setupLabel(lengthLabel, "Steps");
+        setupLabel(lengthLabel, u8text("Шагов"), false);
         for (int n = 1; n <= DrumPattern::maxSteps; ++n)
             lengthBox.addItem(juce::String(n), n);
         lengthBox.onChange = [this]
@@ -402,9 +379,9 @@ public:
             const int length = lengthBox.getSelectedId();
             edit([length](DrumPattern& p) { p.length = length; });
         };
-        addAndMakeVisible(lengthBox);
+        addChildComponent(lengthBox);
 
-        setupLabel(swingLabel, "Swing");
+        setupLabel(swingLabel, u8text("Свинг"), false);
         swingSlider.setSliderStyle(juce::Slider::LinearBar);
         swingSlider.setRange(0.0, 75.0, 1.0);
         swingSlider.setTextValueSuffix(" %");
@@ -414,7 +391,82 @@ public:
             const auto swing = (float) swingSlider.getValue();
             edit([swing](DrumPattern& p) { p.swing = swing; });
         };
-        addAndMakeVisible(swingSlider);
+        addChildComponent(swingSlider);
+
+        // --- Вкладка "Сгенерировать"
+        setupLabel(styleLabel, u8text("Стиль"), false);
+        styleBox.addItemList(DrumGenerator::styleNames(), 1);
+        styleBox.onChange = [this] { drums.setStyle((DrumMachine::Style) (styleBox.getSelectedId() - 1)); };
+        addChildComponent(styleBox);
+
+        setupLabel(densityLabel, u8text("Плотность"), false);
+        densitySlider.setSliderStyle(juce::Slider::LinearBar);
+        densitySlider.setRange(0.0, 100.0, 1.0);
+        densitySlider.setTextValueSuffix(" %");
+        densitySlider.setDoubleClickReturnValue(true, 60.0);
+        densitySlider.setTooltip(u8text("Сколько ударов: меньше - просторнее, больше - плотнее"));
+        densitySlider.onValueChange = [this] { drums.setDensity((float) densitySlider.getValue() / 100.0f); };
+        addChildComponent(densitySlider);
+
+        generateButton.setButtonText(u8text("Новый бит"));
+        generateButton.setTooltip(u8text("Новый паттерн в этом стиле. Каждое нажатие - другой вариант"));
+        generateButton.onClick = [this] { assistant.generate(); };
+        addChildComponent(generateButton);
+
+        varyButton.setButtonText(u8text("Вариация"));
+        varyButton.setTooltip(u8text("Изменить текущий паттерн: бочка, призрачные ноты, хэт - а малый на 2 и 4 остаётся"));
+        varyButton.onClick = [this] { assistant.vary(); };
+        addChildComponent(varyButton);
+
+        riffButton.setButtonText(u8text("По риффу"));
+        riffButton.setClickingTogglesState(true);
+        riffButton.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent);
+        riffButton.setTooltip(u8text("Новый бит строится по последнему разобранному риффу (бочка идёт за риффом)"));
+        riffButton.onClick = [this] { assistant.useRiff = riffButton.getToggleState(); };
+        addChildComponent(riffButton);
+
+        // --- Вкладка "Из риффа"
+        listenButton.setClickingTogglesState(false);
+        listenButton.setAccentColour(GuitarTXLookAndFeel::recordRed);
+        listenButton.setIconColour(GuitarTXLookAndFeel::recordRed);
+        listenButton.setTooltip(u8text("Нажми и сыграй рифф с сильной доли (1-2 такта), потом перестань играть - "
+                                       "темп и подходящий бит выставятся сами. Esc - отмена"));
+        listenButton.onClick = [this] { assistant.toggleListen(); updateAssistant(); };
+        addChildComponent(listenButton);
+
+        listenHint.setFont(juce::FontOptions(12.0f));
+        listenHint.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::mutedText);
+        listenHint.setJustificationType(juce::Justification::centredLeft);
+        addChildComponent(listenHint);
+
+        fileButton.setButtonText(u8text("Из файла..."));
+        fileButton.setTooltip(u8text("Разобрать рифф из WAV / AIFF / FLAC. Каждый дубль \"Сыграй рифф\" "
+                                     "сохраняется в Documents\\GuitarTX\\Recordings\\Listen (последние 30)"));
+        fileButton.onClick = [this] { chooseRiffFile(); };
+        addChildComponent(fileButton);
+
+        lastDiButton.setButtonText(u8text("Последняя DI-запись"));
+        lastDiButton.setTooltip(u8text("Разобрать последнюю сухую запись рекордера (REC)"));
+        lastDiButton.onClick = [this]
+        {
+            const auto file = lastDiFile ? lastDiFile() : juce::File();
+
+            if (file.existsAsFile())
+                assistant.analyzeFile(file);
+            else
+                statusLabel.setText(u8text("DI-записи пока нет: сначала запиши рифф кнопкой REC"), juce::dontSendNotification);
+        };
+        addChildComponent(lastDiButton);
+
+        moreRiffButton.setButtonText(u8text("Ещё вариант по риффу"));
+        moreRiffButton.setTooltip(u8text("Другой бит под тот же рифф"));
+        moreRiffButton.onClick = [this]
+        {
+            assistant.useRiff = true;
+            assistant.generate();
+            updateAssistant();
+        };
+        addChildComponent(moreRiffButton);
 
         // --- Сетка и дорожки
         grid.onCellChanged = [this](int track, int step, std::uint8_t value)
@@ -441,17 +493,22 @@ public:
             addAndMakeVisible(*label);
         }
 
-        knobHeader[0].setText("Level", juce::dontSendNotification);
-        knobHeader[1].setText("Tune", juce::dontSendNotification);
-        knobHeader[2].setText("Decay", juce::dontSendNotification);
-        knobHeader[3].setText("Pan", juce::dontSendNotification);
+        knobHeader[0].setText(u8text("Громк."), juce::dontSendNotification);
+        knobHeader[1].setText(u8text("Строй"), juce::dontSendNotification);
+        knobHeader[2].setText(u8text("Длина"), juce::dontSendNotification);
+        knobHeader[3].setText(u8text("Панор."), juce::dontSendNotification);
 
         statusLabel.setFont(juce::FontOptions(12.0f));
         statusLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
         addAndMakeVisible(statusLabel);
 
-        // поля 28 + карточки + статус 26 + заголовок дорожек 34
-        setSize(1020, 28 + 3 * (cardHeight + 8) + 26 + 34 + DrumPattern::numTracks * rowHeight);
+        // поля 28 + карточка игры + вкладки + карточка вкладки + статус 26 + заголовок дорожек 34
+        setSize(1120, 28 + (cardHeight + 8) + (tabHeight + 4) + (cardHeight + 8) + 26 + 34
+                          + DrumPattern::numTracks * rowHeight);
+
+        tabButtons[0].setToggleState(true, juce::dontSendNotification);
+        showTab(Tab::pattern);
+
         refresh();
         startTimerHz(30);
     }
@@ -499,19 +556,13 @@ public:
     {
         g.fillAll(GuitarTXLookAndFeel::background);
 
-        // Карточки разделов: заголовок слева, содержимое справа
-        const std::array<std::pair<juce::Rectangle<int>, const char*>, 3> cards {
-            { { playCard, "Play" }, { patternCard, "Pattern" }, { drummerCard, "Drummer" } } };
+        GuitarTXLookAndFeel::drawSection(g, playCard, {});
+        GuitarTXLookAndFeel::drawSection(g, tabCard, {});
 
-        for (const auto& [card, title] : cards)
-        {
-            GuitarTXLookAndFeel::drawSection(g, card, {});
-            g.setColour(juce::String(title) == "Drummer" ? GuitarTXLookAndFeel::recordRed.withAlpha(0.9f)
-                                                         : GuitarTXLookAndFeel::mutedText);
-            g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
-            g.drawText(juce::String(title).toUpperCase(), card.withWidth(cardTitleWidth).withTrimmedLeft(14),
-                       juce::Justification::centredLeft, false);
-        }
+        g.setColour(GuitarTXLookAndFeel::mutedText);
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText(u8text("ИГРА"), playCard.withWidth(cardTitleWidth).withTrimmedLeft(14),
+                   juce::Justification::centredLeft, false);
 
         g.setColour(GuitarTXLookAndFeel::panel);
         g.fillRoundedRectangle(gridArea.expanded(8).toFloat(), 6.0f);
@@ -521,85 +572,102 @@ public:
     {
         auto area = getLocalBounds().reduced(14);
 
-        auto cardRow = [&area](juce::Rectangle<int>& card)
-        {
-            card = area.removeFromTop(cardHeight);
-            area.removeFromTop(8);
-            return card.withTrimmedLeft(cardTitleWidth).reduced(0, 8).withTrimmedRight(12);
-        };
+        // ИГРА: ▶ | темп, Tap | Набор | Громкость | Сбивка, Другая | Следовать за мной
+        playCard = area.removeFromTop(cardHeight);
+        area.removeFromTop(8);
 
-        // PLAY: ▶ | темп, Tap | Kit, Level | Fill, New fill
-        auto row1 = cardRow(playCard);
+        auto row1 = playCard.withTrimmedLeft(cardTitleWidth).reduced(0, 8).withTrimmedRight(12);
         playButton.setBounds(row1.removeFromLeft(36).withSizeKeepingCentre(36, 36));
         row1.removeFromLeft(12);
         row1 = row1.withSizeKeepingCentre(row1.getWidth(), 30);
-        tempoSlider.setBounds(row1.removeFromLeft(150));
-        row1.removeFromLeft(6);
-        tapButton.setBounds(row1.removeFromLeft(56));
-        row1.removeFromLeft(24);
-        kitLabel.setBounds(row1.removeFromLeft(30));
-        kitBox.setBounds(row1.removeFromLeft(130));
-        row1.removeFromLeft(20);
-        levelLabel.setBounds(row1.removeFromLeft(42));
-        levelSlider.setBounds(row1.removeFromLeft(120));
-        row1.removeFromLeft(20);
-        fillLabel.setBounds(row1.removeFromLeft(30));
-        fillBox.setBounds(row1.removeFromLeft(100));
-        row1.removeFromLeft(6);
-        newFillButton.setBounds(row1.removeFromLeft(78));
+        tempoSlider.setBounds(row1.removeFromLeft(120));
+        row1.removeFromLeft(4);
+        tapButton.setBounds(row1.removeFromLeft(48));
+        row1.removeFromLeft(12);
+        kitLabel.setBounds(row1.removeFromLeft(48));
+        kitBox.setBounds(row1.removeFromLeft(112));
+        row1.removeFromLeft(10);
+        levelLabel.setBounds(row1.removeFromLeft(76));
+        levelSlider.setBounds(row1.removeFromLeft(96));
+        row1.removeFromLeft(10);
+        fillLabel.setBounds(row1.removeFromLeft(56));
+        fillBox.setBounds(row1.removeFromLeft(104));
+        row1.removeFromLeft(4);
+        newFillButton.setBounds(row1.removeFromLeft(62));
+        row1.removeFromLeft(10);
+        followButton.setBounds(row1);
 
-        // PATTERN: ‹ имя › Save Delete Clear | Grid, Steps, Swing
-        auto row2 = cardRow(patternCard);
-        row2 = row2.withSizeKeepingCentre(row2.getWidth(), 30);
-        prevButton.setBounds(row2.removeFromLeft(32));
-        row2.removeFromLeft(4);
-        patternBox.setBounds(row2.removeFromLeft(190));
-        row2.removeFromLeft(4);
-        nextButton.setBounds(row2.removeFromLeft(32));
-        row2.removeFromLeft(8);
-        saveButton.setBounds(row2.removeFromLeft(70));
-        row2.removeFromLeft(4);
-        deleteButton.setBounds(row2.removeFromLeft(64));
-        row2.removeFromLeft(4);
-        clearButton.setBounds(row2.removeFromLeft(56));
-        row2.removeFromLeft(20);
-        gridLabel.setBounds(row2.removeFromLeft(34));
-        gridBox.setBounds(row2.removeFromLeft(80));
-        row2.removeFromLeft(12);
-        lengthLabel.setBounds(row2.removeFromLeft(40));
-        lengthBox.setBounds(row2.removeFromLeft(62));
-        row2.removeFromLeft(12);
-        swingLabel.setBounds(row2.removeFromLeft(44));
-        swingSlider.setBounds(row2.removeFromLeft(90));
+        // Вкладки
+        auto tabs = area.removeFromTop(tabHeight).withTrimmedLeft(4);
 
-        // DRUMMER: LISTEN, File, Last DI, FOLLOW | Style, Density | Generate, Vary, RIFF
-        auto row3 = cardRow(drummerCard);
-        row3 = row3.withSizeKeepingCentre(row3.getWidth(), 30);
-        // Ширины подобраны под минимальное окно (1000): последняя кнопка RIFF не обрезается
-        listenButton.setBounds(row3.removeFromLeft(100));
-        row3.removeFromLeft(4);
-        fileButton.setBounds(row3.removeFromLeft(70));
-        row3.removeFromLeft(4);
-        lastDiButton.setBounds(row3.removeFromLeft(66));
-        row3.removeFromLeft(4);
-        followButton.setBounds(row3.removeFromLeft(80));
-        row3.removeFromLeft(16);
-        styleLabel.setBounds(row3.removeFromLeft(36));
-        styleBox.setBounds(row3.removeFromLeft(110));
-        row3.removeFromLeft(10);
-        densityLabel.setBounds(row3.removeFromLeft(52));
-        densitySlider.setBounds(row3.removeFromLeft(90));
-        row3.removeFromLeft(10);
-        generateButton.setBounds(row3.removeFromLeft(78));
-        row3.removeFromLeft(4);
-        varyButton.setBounds(row3.removeFromLeft(52));
-        row3.removeFromLeft(4);
-        riffButton.setBounds(row3.removeFromLeft(52));
+        for (auto& tab : tabButtons)
+            tab.setBounds(tabs.removeFromLeft(150));
+
+        area.removeFromTop(4);
+        tabCard = area.removeFromTop(cardHeight);
+        area.removeFromTop(8);
+
+        auto row = tabCard.reduced(14, 8).withSizeKeepingCentre(tabCard.getWidth() - 28, 30);
+
+        // Паттерн: ‹ имя › Сохранить Удалить Очистить | Сетка, Шагов, Свинг
+        {
+            auto r = row;
+            prevButton.setBounds(r.removeFromLeft(32));
+            r.removeFromLeft(4);
+            patternBox.setBounds(r.removeFromLeft(200));
+            r.removeFromLeft(4);
+            nextButton.setBounds(r.removeFromLeft(32));
+            r.removeFromLeft(10);
+            saveButton.setBounds(r.removeFromLeft(100));
+            r.removeFromLeft(4);
+            deleteButton.setBounds(r.removeFromLeft(76));
+            r.removeFromLeft(4);
+            clearButton.setBounds(r.removeFromLeft(80));
+            r.removeFromLeft(20);
+            gridLabel.setBounds(r.removeFromLeft(50));
+            gridBox.setBounds(r.removeFromLeft(80));
+            r.removeFromLeft(12);
+            lengthLabel.setBounds(r.removeFromLeft(50));
+            lengthBox.setBounds(r.removeFromLeft(62));
+            r.removeFromLeft(12);
+            swingLabel.setBounds(r.removeFromLeft(48));
+            swingSlider.setBounds(r.removeFromLeft(90));
+        }
+
+        // Сгенерировать: Стиль, Плотность | Новый бит, Вариация, По риффу
+        {
+            auto r = row;
+            styleLabel.setBounds(r.removeFromLeft(50));
+            styleBox.setBounds(r.removeFromLeft(150));
+            r.removeFromLeft(16);
+            densityLabel.setBounds(r.removeFromLeft(80));
+            densitySlider.setBounds(r.removeFromLeft(120));
+            r.removeFromLeft(24);
+            generateButton.setBounds(r.removeFromLeft(130));
+            r.removeFromLeft(6);
+            varyButton.setBounds(r.removeFromLeft(110));
+            r.removeFromLeft(6);
+            riffButton.setBounds(r.removeFromLeft(100));
+        }
+
+        // Из риффа: [Сыграй рифф] подсказка | Из файла, Последняя DI, Ещё вариант
+        {
+            auto r = row;
+            listenButton.setBounds(r.removeFromLeft(170));
+            r.removeFromLeft(12);
+            moreRiffButton.setBounds(r.removeFromRight(170));
+            r.removeFromRight(6);
+            lastDiButton.setBounds(r.removeFromRight(160));
+            r.removeFromRight(6);
+            fileButton.setBounds(r.removeFromRight(110));
+            r.removeFromRight(12);
+            listenHint.setBounds(r);
+        }
 
         statusLabel.setBounds(area.removeFromBottom(20));
         area.removeFromBottom(6);
 
-        area.removeFromTop(14);
+        area.removeFromTop(6);
         auto header = area.removeFromTop(16);
         auto knobs = header.withTrimmedLeft(100 + 22 + 6 + 28 + 8).withWidth(4 * 34);
 
@@ -609,8 +677,8 @@ public:
         area.removeFromTop(4);
         auto tracks = area.removeFromLeft(trackPanelW);
 
-        for (auto& row : rows)
-            row->setBounds(tracks.removeFromTop(rowHeight));
+        for (auto& trackRow : rows)
+            trackRow->setBounds(tracks.removeFromTop(rowHeight));
 
         area.removeFromLeft(10);
         gridArea = area.withHeight(DrumPattern::numTracks * rowHeight);
@@ -618,12 +686,36 @@ public:
     }
 
 private:
-    void setupLabel(juce::Label& label, const juce::String& text)
+    void setupLabel(juce::Label& label, const juce::String& text, bool visible = true)
     {
         label.setText(text, juce::dontSendNotification);
         label.setFont(juce::FontOptions(13.0f));
         label.setJustificationType(juce::Justification::centredRight);
-        addAndMakeVisible(label);
+
+        if (visible)
+            addAndMakeVisible(label);
+        else
+            addChildComponent(label);
+    }
+
+    void showTab(Tab tab)
+    {
+        currentTab = tab;
+
+        const auto setShown = [](std::initializer_list<juce::Component*> items, bool shown)
+        {
+            for (auto* item : items)
+                item->setVisible(shown);
+        };
+
+        setShown({ &prevButton, &patternBox, &nextButton, &saveButton, &deleteButton, &clearButton,
+                   &gridLabel, &gridBox, &lengthLabel, &lengthBox, &swingLabel, &swingSlider }, tab == Tab::pattern);
+        setShown({ &styleLabel, &styleBox, &densityLabel, &densitySlider, &generateButton, &varyButton, &riffButton },
+                 tab == Tab::generate);
+        setShown({ &listenButton, &listenHint, &fileButton, &lastDiButton, &moreRiffButton }, tab == Tab::riff);
+
+        updateAssistant();
+        repaint();
     }
 
     void timerCallback() override
@@ -659,7 +751,7 @@ private:
                                     || (listenState == DrumAssistant::ListenState::waiting && blink), juce::dontSendNotification);
 
         if (listenState == DrumAssistant::ListenState::recording)
-            listenButton.setText(juce::String(assistant.getRecordedSeconds(), 1) + " s");
+            listenButton.setText(u8text("Слушаю ") + juce::String(assistant.getRecordedSeconds(), 1) + u8text(" с"));
 
         followButton.setToggleState(drums.isFollowing() && ! (drums.isWaitingForFirstNote() && ! blink), juce::dontSendNotification);
 
@@ -674,14 +766,26 @@ private:
     void updateAssistant()
     {
         const auto listenState = assistant.getListenState();
-        listenButton.setText(listenState == DrumAssistant::ListenState::idle    ? juce::String("LISTEN")
-                           : listenState == DrumAssistant::ListenState::waiting ? juce::String("waiting...")
+        listenButton.setText(listenState == DrumAssistant::ListenState::idle    ? u8text("Сыграй рифф")
+                           : listenState == DrumAssistant::ListenState::waiting ? u8text("Жду ноту...")
                                                                                 : listenButton.getText());
+
+        // Подсказка рядом с кнопкой: что сейчас происходит и что делать дальше
+        listenHint.setText(listenState == DrumAssistant::ListenState::waiting
+                               ? u8text("Начинай с сильной доли. Esc - отмена")
+                           : listenState == DrumAssistant::ListenState::recording
+                               ? u8text("Играй 1-2 такта и остановись - дальше разберу сам")
+                           : assistant.hasRiff()
+                               ? u8text("Рифф разобран: темп и бит выставлены")
+                               : u8text("Нажми и сыграй 1-2 такта с сильной доли"),
+                           juce::dontSendNotification);
+
         riffButton.setEnabled(assistant.hasRiff());
         riffButton.setToggleState(assistant.hasRiff() && assistant.useRiff, juce::dontSendNotification);
+        moreRiffButton.setEnabled(assistant.hasRiff() && listenState == DrumAssistant::ListenState::idle);
 
         if (drums.isWaitingForFirstNote())
-            statusLabel.setText("FOLLOW: waiting for your first note...", juce::dontSendNotification);
+            statusLabel.setText(u8text("Следую за тобой: жду первую ноту..."), juce::dontSendNotification);
         else if (assistant.getStatus().isNotEmpty())
             statusLabel.setText(assistant.getStatus(), juce::dontSendNotification);
     }
@@ -690,7 +794,7 @@ private:
     {
         // По умолчанию - папка дублей LISTEN: удобно переанализировать последний
         const auto takes = assistant.getTakesFolder();
-        riffChooser = std::make_unique<juce::FileChooser>("Riff to analyze (DI guitar works best)",
+        riffChooser = std::make_unique<juce::FileChooser>(u8text("Рифф для разбора (лучше всего - сухая DI-гитара)"),
                                                           takes.isDirectory() ? takes : juce::File(),
                                                           "*.wav;*.aif;*.aiff;*.flac");
         juce::Component::SafePointer<Content> safeThis(this);
@@ -714,11 +818,11 @@ private:
 
     void updateStatus()
     {
-        juce::String text = "Click: hit / accent / off   Right-click: ghost note   Drag: paint a row   "
-                            "Track name: preview   Space: play / stop";
+        juce::String text = u8text("Клик: удар / акцент / пусто   Правый клик: тихая нота   Протяжка: рисует по строке   "
+                                   "Имя дорожки: прослушать   Пробел: старт / стоп");
 
         if (lastQueued)
-            text = "\"" + drums.getPattern().name + "\" starts at the next bar...";
+            text = "\"" + drums.getPattern().name + u8text("\" включится с начала такта...");
 
         statusLabel.setText(text, juce::dontSendNotification);
     }
@@ -727,7 +831,7 @@ private:
     void rebuildPatternBox()
     {
         patternBox.clear(juce::dontSendNotification);
-        patternBox.addSectionHeading("Factory");
+        patternBox.addSectionHeading(u8text("Заводские"));
 
         const auto& factory = DrumLibrary::getFactoryPatterns();
 
@@ -737,7 +841,7 @@ private:
         if (! userPatterns.empty())
         {
             patternBox.addSeparator();
-            patternBox.addSectionHeading("My patterns");
+            patternBox.addSectionHeading(u8text("Мои"));
 
             for (size_t i = 0; i < userPatterns.size(); ++i)
                 patternBox.addItem(userPatterns[i].name, userIdBase + (int) i);
@@ -869,10 +973,10 @@ private:
         const auto& current = drums.getPattern();
         const bool factory = DrumLibrary::isFactoryName(current.name) && ! library.userPatternExists(current.name);
 
-        nameDialog = std::make_unique<juce::AlertWindow>("Save pattern", "Pattern name:", juce::MessageBoxIconType::NoIcon);
-        nameDialog->addTextEditor("name", factory ? current.name + " (my)" : current.name);
-        nameDialog->addButton("Save",   1, juce::KeyPress(juce::KeyPress::returnKey));
-        nameDialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        nameDialog = std::make_unique<juce::AlertWindow>(u8text("Сохранить паттерн"), u8text("Название:"), juce::MessageBoxIconType::NoIcon);
+        nameDialog->addTextEditor("name", factory ? current.name + u8text(" (мой)") : current.name);
+        nameDialog->addButton(u8text("Сохранить"), 1, juce::KeyPress(juce::KeyPress::returnKey));
+        nameDialog->addButton(u8text("Отмена"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
 
         juce::Component::SafePointer<Content> safeThis(this);
 
@@ -896,7 +1000,7 @@ private:
 
         if (! library.saveUserPattern(pattern))
         {
-            statusLabel.setText("Could not save pattern to " + library.getDirectory().getFullPathName(), juce::dontSendNotification);
+            statusLabel.setText(u8text("Не удалось сохранить паттерн в ") + library.getDirectory().getFullPathName(), juce::dontSendNotification);
             return;
         }
 
@@ -905,7 +1009,7 @@ private:
         rebuildPatternBox();
         modified = false;
         showPattern();
-        statusLabel.setText("Saved \"" + name + "\"", juce::dontSendNotification);
+        statusLabel.setText(u8text("Сохранён \"") + name + "\"", juce::dontSendNotification);
     }
 
     void askDelete()
@@ -920,10 +1024,10 @@ private:
         messageBox = juce::AlertWindow::showScopedAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::QuestionIcon)
-                .withTitle("Delete pattern")
-                .withMessage("Delete your pattern \"" + name + "\"? It keeps playing until you pick another one.")
-                .withButton("Delete")
-                .withButton("Cancel"),
+                .withTitle(u8text("Удалить паттерн"))
+                .withMessage(u8text("Удалить свой паттерн \"") + name + u8text("\"? Он доиграет, пока не выберешь другой."))
+                .withButton(u8text("Удалить"))
+                .withButton(u8text("Отмена")),
             [safeThis, name](int result)
             {
                 if (safeThis == nullptr || result != 1)
@@ -945,11 +1049,11 @@ private:
 
         juce::PopupMenu menu;
         menu.addSectionHeader(DrumPattern::trackNames()[track]);
-        menu.addItem(1, "Load sample...");
-        menu.addItem(2, "Use synthesized sound", sample != juce::File());
+        menu.addItem(1, u8text("Загрузить сэмпл..."));
+        menu.addItem(2, u8text("Синтезированный звук"), sample != juce::File());
 
         if (sample != juce::File())
-            menu.addItem(3, "Sample: " + sample.getFileName(), false, true);
+            menu.addItem(3, u8text("Сэмпл: ") + sample.getFileName(), false, true);
 
         juce::Component::SafePointer<Content> safeThis(this);
 
@@ -973,7 +1077,7 @@ private:
     void chooseSample(int track)
     {
         const auto current = drums.getSampleFile(track);
-        sampleChooser = std::make_unique<juce::FileChooser>("Sample for " + DrumPattern::trackNames()[track],
+        sampleChooser = std::make_unique<juce::FileChooser>(u8text("Сэмпл для ") + DrumPattern::trackNames()[track],
                                                             current != juce::File() ? current.getParentDirectory() : juce::File(),
                                                             "*.wav;*.aif;*.aiff;*.flac");
 
@@ -1009,16 +1113,17 @@ private:
     GlitchProcessor::TapTempo tapTempo;
 
     IconButton playButton { "Play / Stop (Space)", Icons::Id::play, IconButton::Style::round };
-    juce::TextButton tapButton { "Tap" };
+    juce::TextButton tapButton;
     juce::Slider tempoSlider, levelSlider, swingSlider;
     juce::Label kitLabel, levelLabel, gridLabel, lengthLabel, swingLabel, statusLabel;
     juce::ComboBox kitBox, patternBox, gridBox, lengthBox;
     IconButton prevButton { "Previous pattern", Icons::Id::previous }, nextButton { "Next pattern", Icons::Id::next };
-    juce::TextButton saveButton { "Save..." }, deleteButton { "Delete" },
-                     clearButton { "Clear" };
+    juce::TextButton saveButton, deleteButton, clearButton;
 
-    static constexpr int cardHeight = 52, cardTitleWidth = 92;
-    juce::Rectangle<int> playCard, patternCard, drummerCard;
+    static constexpr int cardHeight = 52, cardTitleWidth = 64, tabHeight = 30;
+    juce::Rectangle<int> playCard, tabCard;
+    std::array<juce::TextButton, 3> tabButtons;
+    Tab currentTab = Tab::pattern;
 
     StepGrid grid;
     std::array<std::unique_ptr<TrackRow>, DrumPattern::numTracks> rows;
@@ -1032,9 +1137,10 @@ private:
     juce::Label fillLabel, styleLabel, densityLabel;
     juce::ComboBox fillBox, styleBox;
     juce::Slider densitySlider;
-    IconButton listenButton { "LISTEN", Icons::Id::record };
-    juce::TextButton newFillButton { "New fill" }, fileButton { "File..." }, lastDiButton { "Last DI" },
-                     followButton { "FOLLOW" }, generateButton { "Generate" }, varyButton { "Vary" }, riffButton { "RIFF" };
+    IconButton listenButton { "Play a riff", Icons::Id::record };
+    juce::Label listenHint;
+    juce::TextButton newFillButton, fileButton, lastDiButton, moreRiffButton, generateButton, varyButton, riffButton;
+    juce::ToggleButton followButton;
     std::unique_ptr<juce::FileChooser> riffChooser;
 
     std::unique_ptr<juce::AlertWindow> nameDialog;
@@ -1045,14 +1151,14 @@ private:
 //==============================================================================
 DrumWindow::DrumWindow(DrumMachine& drums, DrumLibrary& library, DrumAssistant& assistant,
                        std::function<juce::File()> lastDiFile)
-    : DocumentWindow("Drums", GuitarTXLookAndFeel::background, DocumentWindow::closeButton)
+    : DocumentWindow(u8text("Барабаны"), GuitarTXLookAndFeel::background, DocumentWindow::closeButton)
 {
     content = new Content(drums, library, assistant, std::move(lastDiFile));
 
     setUsingNativeTitleBar(true);
     setContentOwned(content, true);
     setResizable(true, false);
-    setResizeLimits(1000, content->getHeight(), 1800, content->getHeight() + 200);
+    setResizeLimits(1100, content->getHeight(), 1800, content->getHeight() + 200);
 }
 
 DrumWindow::~DrumWindow() = default;

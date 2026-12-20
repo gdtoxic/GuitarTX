@@ -2524,6 +2524,175 @@ static std::vector<float> runDistortion(int model, float gain, std::vector<float
     return input;
 }
 
+// v0.6.0: свой WAV в лупере, запись "с начала лупа" (точный сэмпл), движок в режиме плагина
+static void testLooperFilesAndSync()
+{
+    auto& tempo = GlobalTempo::get();
+    const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("guitartx_loopfile_test");
+    folder.deleteRecursively();
+    folder.createDirectory();
+
+    // 1. WAV 44.1 кГц, 2 с, щелчок на 0.5 с -> луп 2 с на 48 кГц, щелчок на 24000, повтор через 96000
+    {
+        const auto file = folder.getChildFile("loop.wav");
+        {
+            juce::AudioBuffer<float> clip(1, 88200);
+            clip.clear();
+            clip.setSample(0, 22050, 0.8f);
+
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream>(file);
+            auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}
+                                                          .withSampleRate(44100.0).withNumChannels(1).withBitsPerSample(24));
+            CHECK(writer != nullptr && writer->writeFromAudioSampleBuffer(clip, 0, clip.getNumSamples()), "write test loop wav");
+        }
+
+        tempo.setBpm(90.0);
+        LooperRig rig;
+        rig.looper.setDrumsWithLoop(false);
+
+        juce::String error;
+        const bool loaded = rig.looper.loadFromFile(file, error);
+        CHECK(loaded, "looper load: %s", error.toRawUTF8());
+
+        std::vector<float> in((size_t) (LooperRig::sr * 5.0), 0.0f);
+        const auto out = rig.run(in);
+        const auto hits = peaksAbove(out, 0.2f);
+
+        std::printf("Looper file: hits %s, length %.3f s, tempo %.1f, bars %d\n", joinInts(hits).toRawUTF8(),
+                    rig.looper.getLengthSeconds(), tempo.getBpm(), rig.looper.getBars());
+
+        CHECK(hits.size() >= 2 && std::abs(hits[0] - 24000) <= 3 && std::abs(hits[1] - hits[0] - 96000) <= 1
+              && std::abs(rig.looper.getLengthSeconds() - 2.0) < 0.001
+              && std::abs(tempo.getBpm() - 120.0) < 0.01 && rig.looper.getBars() == 1, "loop from file");
+        CHECK(rig.looper.getState() == LooperProcessor::State::playing && rig.looper.getNextLoopStart() > 0,
+              "loaded loop plays, next cycle known");
+
+        juce::String badError;
+        CHECK(! rig.looper.loadFromFile(folder.getChildFile("missing.wav"), badError) && badError.isNotEmpty(),
+              "missing file is reported");
+        tempo.setBpm(120.0);
+    }
+
+    // 2. Рекордер стартует ровно в заданный сэмпл часов графа (узел записи - раньше Listen)
+    {
+        const double sr = 48000.0;
+        const int block = 256, blocks = 200;
+        const juce::int64 startAt = 10037;
+
+        Recorder recorder;
+        Recorder::Options options;
+        options.folder = folder;
+        options.format = Recorder::Format::float32;
+        options.recordStems = true;
+        recorder.setOptions(options);
+
+        ListenProcessor listener;
+        listener.setPlayConfigDetails(2, 2, sr, block);
+        listener.prepareToPlay(sr, block);
+        recorder.setClockSource(&listener);
+
+        auto inNode  = recorder.createInputNode();
+        auto outNode = recorder.createOutputNode();
+        auto guitar  = recorder.createStemNode(Recorder::Stem::guitar);
+        auto loop    = recorder.createStemNode(Recorder::Stem::loop);
+        auto drums   = recorder.createStemNode(Recorder::Stem::drums);
+
+        for (auto* node : { inNode.get(), outNode.get(), guitar.get(), loop.get(), drums.get() })
+        {
+            node->setPlayConfigDetails(2, 2, sr, block);
+            node->prepareToPlay(sr, block);
+        }
+
+        auto signal = [](juce::int64 i) { return (float) (i % 1000) / 1000.0f - 0.5f; };
+
+        juce::String error;
+        CHECK(recorder.startAt(startAt, error), "recorder startAt: %s", error.toRawUTF8());
+        CHECK(recorder.isWaitingToStart(), "recorder waits for the start sample");
+
+        juce::AudioBuffer<float> buf(2, block);
+        juce::MidiBuffer midi;
+        bool startedInTime = true;
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int k = 0; k < block; ++k)
+            {
+                buf.setSample(0, k, signal((juce::int64) b * block + k));
+                buf.setSample(1, k, signal((juce::int64) b * block + k));
+            }
+
+            inNode->processBlock(buf, midi);
+            listener.processBlock(buf, midi);
+            guitar->processBlock(buf, midi);
+            loop->processBlock(buf, midi);
+            drums->processBlock(buf, midi);
+            outNode->processBlock(buf, midi);
+
+            // Блок, где лежит startAt, уже пройден - ожидания нет
+            if ((juce::int64) (b + 1) * block > startAt && recorder.isWaitingToStart())
+                startedInTime = false;
+        }
+
+        recorder.stop();
+
+        int channels = 0;
+        double rate = 0.0;
+        const auto di  = readWav(recorder.getLastDiFile(), 0, channels, rate);
+        const auto wet = readWav(recorder.getLastWetFile(), 0, channels, rate);
+        const auto gtr = readWav(recorder.getLastStemFile(Recorder::Stem::guitar), 0, channels, rate);
+
+        const auto expectedLength = (size_t) ((juce::int64) blocks * block - startAt);
+        std::printf("Recorder startAt: DI %d samples (expected %d), first %.4f (expected %.4f)\n", (int) di.size(),
+                    (int) expectedLength, di.empty() ? 0.0f : di[0], signal(startAt));
+
+        CHECK(startedInTime && di.size() == expectedLength && wet.size() == expectedLength && gtr.size() == expectedLength
+              && std::abs(di[0] - signal(startAt)) < 1.0e-6f && std::abs(wet[0] - signal(startAt)) < 1.0e-6f
+              && std::abs(gtr[0] - signal(startAt)) < 1.0e-6f, "recording starts at the exact sample");
+    }
+
+    // 3. Движок плагина: без аудиоустройства, темп от хоста
+    {
+        AudioEngine engine { AudioEngine::PluginMode {} };
+        CHECK(engine.isPlugin() && engine.getDeviceManager().getCurrentAudioDevice() == nullptr, "plugin engine has no device");
+
+        engine.prepareForHost(48000.0, 256);
+
+        juce::AudioBuffer<float> buf(2, 256);
+        juce::MidiBuffer midi;
+        AudioEngine::HostTransport transport;
+        transport.bpm = 97.0;
+        transport.ppqPosition = 1.0;
+        transport.playing = true;
+
+        bool finite = true;
+
+        for (int b = 0; b < 50; ++b)
+        {
+            for (int k = 0; k < 256; ++k)
+            {
+                buf.setSample(0, k, 0.1f * (float) std::sin(k * 0.05));
+                buf.setSample(1, k, 0.0f);
+            }
+
+            engine.processForHost(buf, midi, transport);
+
+            for (int ch = 0; ch < 2; ++ch)
+                for (int k = 0; k < 256; ++k)
+                    finite = finite && std::isfinite(buf.getSample(ch, k));
+        }
+
+        std::printf("Plugin engine: tempo %.1f, %s\n", tempo.getBpm(), engine.getDeviceDescription().toRawUTF8());
+        CHECK(std::abs(tempo.getBpm() - 97.0) < 1.0e-6 && finite && engine.getDeviceDescription().contains("VST3"),
+              "plugin engine takes the host tempo");
+
+        engine.releaseForHost();
+        tempo.setBpm(120.0);
+    }
+
+    folder.deleteRecursively();
+}
+
 static void testAmpModels()
 {
     const double sr = 48000.0;
@@ -3628,6 +3797,8 @@ int main()
     testDrumFillsAndFollow();
     stage("testLooper");
     testLooper();
+    stage("testLooperFilesAndSync");
+    testLooperFilesAndSync();
     stage("testAmpModels");
     testAmpModels();
     stage("testNewPedals");
