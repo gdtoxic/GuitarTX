@@ -140,6 +140,7 @@ std::unique_ptr<juce::XmlElement> Recorder::createXml() const
     xml->setAttribute("recordDi",  options.recordDi);
     xml->setAttribute("recordWet", options.recordWet);
     xml->setAttribute("stems",     options.recordStems);
+    xml->setAttribute("syncToLoop", options.syncToLoop);
     xml->setAttribute("format",    options.format == Format::float32 ? "float32" : "pcm24");
     xml->setAttribute("folder",    options.folder.getFullPathName());
     return xml;
@@ -154,6 +155,7 @@ void Recorder::restoreFromXml(const juce::XmlElement& xml)
     restored.recordDi  = xml.getBoolAttribute("recordDi", true);
     restored.recordWet = xml.getBoolAttribute("recordWet", true);
     restored.recordStems = xml.getBoolAttribute("stems", false);
+    restored.syncToLoop  = xml.getBoolAttribute("syncToLoop", true);
     restored.format    = xml.getStringAttribute("format") == "float32" ? Format::float32 : Format::pcm24;
 
     const auto folder = xml.getStringAttribute("folder");
@@ -203,6 +205,11 @@ std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> Recorder::createWriter(
 }
 
 bool Recorder::start(juce::String& error)
+{
+    return startAt(-1, error);
+}
+
+bool Recorder::startAt(juce::int64 startTime, juce::String& error)
 {
     if (recording)
         return true;
@@ -286,6 +293,7 @@ bool Recorder::start(juce::String& error)
     }
 
     samplesRecorded.store(0);
+    armedStart.store(clockSource != nullptr ? startTime : -1);
 
     {
         const juce::SpinLock::ScopedLockType lock(writerLock);
@@ -317,6 +325,7 @@ void Recorder::stop()
         return;
 
     requested.store(false);
+    armedStart.store(-1);
 
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> oldDi, oldWet;
     std::array<std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter>, numStems> oldStems;
@@ -459,8 +468,28 @@ void Recorder::processInput(juce::AudioBuffer<float>& buffer)
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    // Старт/стоп - на границе блока, одинаково для DI и Wet
+    // Старт/стоп - на границе блока, одинаково для DI и Wet. Отложенный старт - с точного сэмпла
     blockRecording = requested.load();
+    blockOffset = 0;
+
+    if (blockRecording && clockSource != nullptr)
+    {
+        if (const auto start = armedStart.load(); start >= 0)
+        {
+            // Узел записи стоит в графе раньше Listen: начало этого блока - "следующее" для Listen
+            const auto blockStart = clockSource->getNextBlockStart();
+
+            if (start >= blockStart + numSamples)
+            {
+                blockRecording = false;
+            }
+            else
+            {
+                blockOffset = (int) juce::jlimit<juce::int64>(0, numSamples, start - blockStart);
+                armedStart.store(-1);
+            }
+        }
+    }
 
     if (numSamples < 1 || numChannels < 1)
         return;
@@ -485,13 +514,15 @@ void Recorder::processInput(juce::AudioBuffer<float>& buffer)
 
     const juce::SpinLock::ScopedLockType lock(writerLock);
 
-    if (activeDi != nullptr)
+    const int count = numSamples - blockOffset;
+
+    if (activeDi != nullptr && count > 0)
     {
-        const float* channels[1] { buffer.getReadPointer(0) };
-        activeDi->write(channels, numSamples);
+        const float* channels[1] { buffer.getReadPointer(0) + blockOffset };
+        activeDi->write(channels, count);
 
         if (activeWet == nullptr)
-            samplesRecorded.fetch_add(numSamples);
+            samplesRecorded.fetch_add(count);
     }
 }
 
@@ -504,11 +535,14 @@ void Recorder::processOutput(juce::AudioBuffer<float>& buffer)
 
     const juce::SpinLock::ScopedLockType lock(writerLock);
 
-    if (activeWet != nullptr)
+    const int count = numSamples - juce::jmin(blockOffset, numSamples);
+
+    if (activeWet != nullptr && count > 0)
     {
-        const float* channels[2] { buffer.getReadPointer(0), buffer.getReadPointer(juce::jmin(1, buffer.getNumChannels() - 1)) };
-        activeWet->write(channels, numSamples);
-        samplesRecorded.fetch_add(numSamples);
+        const float* channels[2] { buffer.getReadPointer(0) + blockOffset,
+                                   buffer.getReadPointer(juce::jmin(1, buffer.getNumChannels() - 1)) + blockOffset };
+        activeWet->write(channels, count);
+        samplesRecorded.fetch_add(count);
     }
 }
 
@@ -517,8 +551,17 @@ void Recorder::processStem(Stem stem, const juce::AudioBuffer<float>& buffer)
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    if (! blockRecording || numSamples < 1 || numChannels < 1 || numSamples > stemPrevious.getNumSamples())
+    if (numSamples < 1 || numChannels < 1 || numSamples > stemPrevious.getNumSamples())
         return;
+
+    // Предыдущий отвод нужен и до старта записи: первый записанный блок - уже разность
+    if (! blockRecording)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            stemPrevious.copyFrom(ch, 0, buffer, juce::jmin(ch, numChannels - 1), 0, numSamples);
+
+        return;
+    }
 
     const juce::SpinLock::ScopedLockType lock(writerLock);
 
@@ -527,9 +570,15 @@ void Recorder::processStem(Stem stem, const juce::AudioBuffer<float>& buffer)
 
     const float* input[2] { buffer.getReadPointer(0), buffer.getReadPointer(juce::jmin(1, numChannels - 1)) };
 
+    const int offset = juce::jmin(blockOffset, numSamples);
+    const int count  = numSamples - offset;
+
     if (stem == Stem::guitar)
     {
-        activeStems[(size_t) Stem::guitar]->write(input, numSamples);
+        const float* part[2] { input[0] + offset, input[1] + offset };
+
+        if (count > 0)
+            activeStems[(size_t) Stem::guitar]->write(part, count);
     }
     else
     {
@@ -543,10 +592,10 @@ void Recorder::processStem(Stem stem, const juce::AudioBuffer<float>& buffer)
                 out[i] = input[ch][i] - prev[i];
         }
 
-        const float* difference[2] { stemScratch.getReadPointer(0), stemScratch.getReadPointer(1) };
+        const float* difference[2] { stemScratch.getReadPointer(0) + offset, stemScratch.getReadPointer(1) + offset };
 
-        if (auto* writer = activeStems[(size_t) stem])
-            writer->write(difference, numSamples);
+        if (auto* writer = activeStems[(size_t) stem]; writer != nullptr && count > 0)
+            writer->write(difference, count);
     }
 
     for (int ch = 0; ch < 2; ++ch)

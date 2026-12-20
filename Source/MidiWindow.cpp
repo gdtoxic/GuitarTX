@@ -13,12 +13,17 @@ public:
         inputsLabel.setFont(juce::FontOptions(13.0f));
         addAndMakeVisible(inputsLabel);
 
+        // В плагине MIDI приходит от дорожки DAW: своих входов и настроек устройства нет
+        const bool ownInputs = openAudioSettings != nullptr;
+
         settingsButton.onClick = [this] { if (openAudioSettings) openAudioSettings(); };
-        addAndMakeVisible(settingsButton);
+        addChildComponent(settingsButton);
+        settingsButton.setVisible(ownInputs);
 
         inputsButton.setTooltip("Turn MIDI inputs on / off (virtual ports like loopMIDI for Hairless MIDI too)");
         inputsButton.onClick = [this] { showInputsMenu(); };
-        addAndMakeVisible(inputsButton);
+        addChildComponent(inputsButton);
+        inputsButton.setVisible(ownInputs);
 
         lastLabel.setFont(juce::FontOptions(13.0f, juce::Font::bold));
         lastLabel.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::accent);
@@ -206,12 +211,15 @@ private:
         // Входы и последнее сообщение могут меняться без нашего участия
         juce::StringArray enabled;
 
-        for (const auto& device : juce::MidiInput::getAvailableDevices())
-            if (deviceManager.isMidiInputDeviceEnabled(device.identifier))
-                enabled.add(device.name);
+        if (openAudioSettings != nullptr)
+            for (const auto& device : juce::MidiInput::getAvailableDevices())
+                if (deviceManager.isMidiInputDeviceEnabled(device.identifier))
+                    enabled.add(device.name);
 
-        const auto inputs = enabled.isEmpty() ? juce::String("MIDI inputs: none enabled")
-                                              : "MIDI inputs: " + enabled.joinIntoString(", ");
+        const auto inputs = openAudioSettings == nullptr
+                                ? juce::String("MIDI from the DAW track. Automation: Control 1-8 = CC 102-109, channel 16")
+                                : enabled.isEmpty() ? juce::String("MIDI inputs: none enabled")
+                                                    : "MIDI inputs: " + enabled.joinIntoString(", ");
 
         if (inputsLabel.getText() != inputs)
             inputsLabel.setText(inputs, juce::dontSendNotification);

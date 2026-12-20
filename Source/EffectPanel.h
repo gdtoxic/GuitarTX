@@ -30,6 +30,7 @@ public:
 
     // Один хост на приложение (MainComponent); nullptr - без MIDI-меню
     static void setMidiLearnHost(MidiLearnHost* host) noexcept;
+    MidiLearnHost* findMidiLearnHost() const;
 
     void mouseDown(const juce::MouseEvent& e) override;
 

@@ -69,9 +69,13 @@ void ListenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 {
     const int numSamples = buffer.getNumSamples();
     blockStart.store(clock);
+    nextBlockStart.store(clock + numSamples);
 
     if (numSamples == 0 || buffer.getNumChannels() == 0)
+    {
+        clock += numSamples;
         return;
+    }
 
     // Гитара моно: оба канала одинаковые, достаточно первого
     const float* input = buffer.getReadPointer(0);

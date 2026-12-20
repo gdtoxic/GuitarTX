@@ -19,9 +19,12 @@ namespace
 }
 
 //==============================================================================
-MainComponent::MainComponent()
-    // Сохранённое состояние устройства передаём в движок до его инициализации
-    : audioEngine(settings.loadXml("audioDevice").get())
+MainComponent::MainComponent(bool asPlugin)
+    : pluginMode(asPlugin),
+      // Сохранённое состояние устройства передаём в движок до его инициализации
+      engineOwner(asPlugin ? std::make_unique<AudioEngine>(AudioEngine::PluginMode {})
+                           : std::make_unique<AudioEngine>(settings.loadXml("audioDevice").get())),
+      audioEngine(*engineOwner)
 {
     // Оформление для всего окна, меню и диалогов
     juce::LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
@@ -74,7 +77,10 @@ MainComponent::MainComponent()
     // Масштаб интерфейса - до первого показа окна
     if (auto ui = settings.loadXml("ui"))
     {
-        applyInterfaceScale((float) ui->getDoubleAttribute("scale", 1.0));
+        // В плагине общий масштаб рабочего стола не трогаем: это окно хоста
+        if (! pluginMode)
+            applyInterfaceScale((float) ui->getDoubleAttribute("scale", 1.0));
+
         RackComponent::setPickerAlphabetical(ui->getStringAttribute("pedalSort") == "az");
     }
 
@@ -190,7 +196,7 @@ MainComponent::~MainComponent()
     saveStateIfChanged();
     saveDeviceState();
 
-    EffectPanel::setMidiLearnHost(nullptr);
+    EffectPanel::setMidiLearnHost(nullptr);   // панели находят своё окно сами (findMidiLearnHost)
     midiWindow.reset();
     drumWindow.reset();
     looperWindow.reset();
@@ -205,12 +211,22 @@ MainComponent::~MainComponent()
     settingsWindow.reset();
 
     setLookAndFeel(nullptr);
-    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
+
+    // Несколько окон плагина в одном процессе: сбрасываем, только если это наше оформление
+    if (&juce::LookAndFeel::getDefaultLookAndFeel() == &lookAndFeel)
+        juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
 }
 
 //==============================================================================
 void MainComponent::restoreRack()
 {
+    // Плагин начинает с цепочки по умолчанию, дальше состояние приходит из проекта DAW
+    if (pluginMode)
+    {
+        audioEngine.createDefaultRack();
+        return;
+    }
+
     auto savedRack = settings.loadXml(rackSettingsKey);
 
     if (savedRack == nullptr || ! audioEngine.restoreRackState(*savedRack))
@@ -237,6 +253,13 @@ void MainComponent::restoreSession(const juce::XmlElement* oldRackState)
 
         return;
     }
+
+    applySession(*session);
+}
+
+void MainComponent::applySession(const juce::XmlElement& sessionXml)
+{
+    const auto* session = &sessionXml;
 
     audioEngine.setInputGainDb ((float) session->getDoubleAttribute("inputGainDb",  0.0));
     audioEngine.setOutputGainDb((float) session->getDoubleAttribute("outputGainDb", 0.0));
@@ -388,20 +411,25 @@ void MainComponent::setupMidi()
     auto& devices = audioEngine.getDeviceManager();
     const auto saved = settings.loadXml("midi");
 
+    // Плагин: привязки приложения - как стартовые, дальше они хранятся в проекте
     if (saved != nullptr)
         midi.restoreFromXml(*saved);
 
-    // Первый запуск: включаем все MIDI-входы (дальше - как выбрано в Audio Settings)
-    if (saved == nullptr || ! saved->getBoolAttribute("inputsInitialised"))
+    if (! pluginMode)
     {
-        for (const auto& device : juce::MidiInput::getAvailableDevices())
-            devices.setMidiInputDeviceEnabled(device.identifier, true);
+        // Первый запуск: включаем все MIDI-входы (дальше - как выбрано в Audio Settings)
+        if (saved == nullptr || ! saved->getBoolAttribute("inputsInitialised"))
+        {
+            for (const auto& device : juce::MidiInput::getAvailableDevices())
+                devices.setMidiInputDeviceEnabled(device.identifier, true);
 
-        saveMidiSettings();
-        saveDeviceState();
+            saveMidiSettings();
+            saveDeviceState();
+        }
+
+        // В плагине MIDI идёт от хоста (processBlock), свои порты не открываем
+        midi.attach(devices);
     }
-
-    midi.attach(devices);
 
     midi.onProgramChange = [this](int index)
     {
@@ -890,8 +918,12 @@ void MainComponent::toggleRecording()
 
         recorder.setTakeName(presetManager.getCurrentName());
 
-        if (recorder.start(error))
-            showTransientStatus("Recording to " + recorder.getFolder().getFullPathName(), 3.0);
+        // Лупер играет - дорожки начинаются ровно с начала круга (удобно класть в DAW)
+        const auto loopStart = recorder.getOptions().syncToLoop ? audioEngine.getLooper().getNextLoopStart() : -1;
+
+        if (recorder.startAt(loopStart, error))
+            showTransientStatus(loopStart >= 0 ? juce::String("Recording starts with the next loop cycle")
+                                               : "Recording to " + recorder.getFolder().getFullPathName(), 3.0);
         else
             showTransientStatus("Recording failed: " + error, 8.0);
     }
@@ -918,6 +950,7 @@ void MainComponent::showRecorderMenu()
     menu.addItem(10, "Record DI (dry input, mono)",       ! busy && options.recordWet, options.recordDi);
     menu.addItem(11, "Record Wet (processed, stereo)",    ! busy && options.recordDi,  options.recordWet);
     menu.addItem(12, "Record stems: Guitar / Loop / Drums", ! busy, options.recordStems);
+    menu.addItem(13, "Start with the loop (when the looper plays)", ! busy, options.syncToLoop);
     menu.addSeparator();
     menu.addItem(20, "WAV 24-bit",          ! busy, options.format == Recorder::Format::pcm24);
     menu.addItem(21, "WAV 32-bit float",    ! busy, options.format == Recorder::Format::float32);
@@ -951,6 +984,7 @@ void MainComponent::showRecorderMenu()
                                case 10: opts.recordDi  = ! opts.recordDi;  break;
                                case 11: opts.recordWet = ! opts.recordWet; break;
                                case 12: opts.recordStems = ! opts.recordStems; break;
+                               case 13: opts.syncToLoop  = ! opts.syncToLoop;  break;
                                case 20: opts.format = Recorder::Format::pcm24;   break;
                                case 21: opts.format = Recorder::Format::float32; break;
                                case 31: opts.folder = juce::File(); break;
@@ -1023,6 +1057,10 @@ void MainComponent::updateRecordButton()
     if (recorder.isReamping())
     {
         detail = "Re-amp " + juce::String(juce::roundToInt(recorder.getReampProgress() * 100.0)) + "%";
+    }
+    else if (recorder.isWaitingToStart())
+    {
+        detail = "Wait loop";
     }
     else if (recorder.isRecording())
     {
@@ -1308,6 +1346,9 @@ void MainComponent::updateHistoryButtons()
 
 void MainComponent::saveMidiSettings()
 {
+    if (pluginMode)
+        return;
+
     auto xml = midi.createXml();
     xml->setAttribute("inputsInitialised", true);
     settings.saveXml("midi", xml.get());
@@ -1337,7 +1378,8 @@ void MainComponent::showMidiWindow()
     if (midiWindow == nullptr)
     {
         midiWindow = std::make_unique<MidiWindow>(midi, audioEngine.getDeviceManager(),
-                                                  [this] { showAudioSettings(); });
+                                                  pluginMode ? std::function<void()>()
+                                                             : std::function<void()>([this] { showAudioSettings(); }));
         midiWindow->centreAroundComponent(this, midiWindow->getWidth(), midiWindow->getHeight());
     }
 
@@ -1592,8 +1634,90 @@ std::unique_ptr<juce::XmlElement> MainComponent::createSessionState() const
     return xml;
 }
 
+void MainComponent::syncGainKnobs()
+{
+    inputKnob.setValue(audioEngine.getInputGainDb(), juce::dontSendNotification);
+    outputKnob.setValue(audioEngine.getOutputGainDb(), juce::dontSendNotification);
+}
+
+std::unique_ptr<juce::XmlElement> MainComponent::createPluginState() const
+{
+    auto xml = std::make_unique<juce::XmlElement>(pluginStateTag);
+    xml->setAttribute("version", ProjectInfo::versionString);
+
+    // Каждая часть - в своей обёртке: внутри сессии тоже есть GuitarTXRack (эталон пресета)
+    xml->createNewChildElement("Rack")->addChildElement(audioEngine.createRackState().release());
+    xml->createNewChildElement("Session")->addChildElement(createSessionState().release());
+    xml->createNewChildElement("Drums")->addChildElement(audioEngine.getDrums().createState().release());
+    xml->createNewChildElement("Midi")->addChildElement(midi.createXml().release());
+
+    auto& looper = audioEngine.getLooper();
+    auto* looperXml = xml->createNewChildElement("Looper");
+    looperXml->setAttribute("level", (double) looper.getLevelDb());
+    looperXml->setAttribute("drumsWithLoop", looper.getDrumsWithLoop());
+
+    xml->setAttribute("drumsFollowHost", audioEngine.getDrumsFollowHost());
+    xml->setAttribute("bpm", GlobalTempo::get().getBpm());
+    return xml;
+}
+
+void MainComponent::restorePluginState(const juce::XmlElement& xml)
+{
+    if (! xml.hasTagName(pluginStateTag))
+        return;
+
+    auto firstIn = [&xml](const char* wrapper) -> const juce::XmlElement*
+    {
+        auto* holder = xml.getChildByName(wrapper);
+        return holder != nullptr ? holder->getFirstChildElement() : nullptr;
+    };
+
+    if (auto* rack = firstIn("Rack"); rack == nullptr || ! audioEngine.restoreRackState(*rack))
+        audioEngine.createDefaultRack();
+
+    if (auto* session = firstIn("Session"); session != nullptr && session->hasTagName("GuitarTXSession"))
+        applySession(*session);
+
+    if (auto* drums = firstIn("Drums"))
+        audioEngine.getDrums().restoreState(*drums);
+
+    if (auto* mappings = firstIn("Midi"))
+        midi.restoreFromXml(*mappings);
+
+    if (auto* looperXml = xml.getChildByName("Looper"))
+    {
+        audioEngine.getLooper().setLevelDb((float) looperXml->getDoubleAttribute("level", 0.0));
+        audioEngine.getLooper().setDrumsWithLoop(looperXml->getBoolAttribute("drumsWithLoop", true));
+    }
+
+    audioEngine.setDrumsFollowHost(xml.getBoolAttribute("drumsFollowHost", true));
+
+    // Темп до первого блока хоста (дальше его задаёт DAW)
+    if (xml.hasAttribute("bpm"))
+        GlobalTempo::get().setBpm(xml.getDoubleAttribute("bpm", 120.0));
+
+    refreshRacks();
+    presetBar.updateDisplay();
+    syncGainKnobs();
+    history.reset();
+    updateHistoryButtons();
+    updateSnapshotButtons();
+    updateDrumButtons();
+    updateMasterButton();
+
+    if (drumWindow != nullptr)
+        drumWindow->refresh();
+
+    if (midiWindow != nullptr)
+        midiWindow->refresh();
+}
+
 void MainComponent::saveStateIfChanged()
 {
+    // Плагин хранит состояние в проекте DAW (getStateInformation), не в общих настройках
+    if (pluginMode)
+        return;
+
     auto rackState = audioEngine.createRackState();
 
     if (lastSavedRack == nullptr || ! rackState->isEquivalentTo(lastSavedRack.get(), false))
@@ -1621,6 +1745,9 @@ void MainComponent::saveStateIfChanged()
 
 void MainComponent::saveDeviceState()
 {
+    if (pluginMode)
+        return;
+
     if (auto xml = audioEngine.getDeviceManager().createStateXml())
         settings.saveXml("audioDevice", xml.get());
 }
@@ -1635,8 +1762,17 @@ void MainComponent::showSettingsMenu()
                           std::abs(interfaceScale * 100.0f - (float) percent) < 0.5f);
 
     juce::PopupMenu menu;
-    menu.addItem(1, "Audio / MIDI device...");
-    menu.addSubMenu("Interface scale", scaleMenu);
+
+    if (pluginMode)
+    {
+        menu.addSectionHeader("VST3 plugin");
+        menu.addItem(2, "Drums start and stop with the DAW", true, audioEngine.getDrumsFollowHost());
+    }
+    else
+    {
+        menu.addItem(1, "Audio / MIDI device...");
+        menu.addSubMenu("Interface scale", scaleMenu);
+    }
 
     juce::Component::SafePointer<MainComponent> safeThis(this);
 
@@ -1649,6 +1785,11 @@ void MainComponent::showSettingsMenu()
                            if (result == 1)
                            {
                                safeThis->showAudioSettings();
+                           }
+                           else if (result == 2)
+                           {
+                               auto& engine = safeThis->audioEngine;
+                               engine.setDrumsFollowHost(! engine.getDrumsFollowHost());
                            }
                            else if (result > 100)
                            {
@@ -1675,7 +1816,8 @@ void MainComponent::applyInterfaceScale(float scale)
 
 void MainComponent::updateCpuLabel()
 {
-    const float usage = (float) audioEngine.getDeviceManager().getCpuUsage() * 100.0f;
+    const float usage = (float) (pluginMode ? audioEngine.getHostLoad()
+                                            : audioEngine.getDeviceManager().getCpuUsage()) * 100.0f;
     cpuDisplay = usage > cpuDisplay ? usage : cpuDisplay * 0.7f + usage * 0.3f;
 
     const auto text = "CPU " + juce::String(juce::roundToInt(cpuDisplay)) + " %";
@@ -1706,7 +1848,7 @@ void MainComponent::showAudioSettings()
 
 void MainComponent::updateStatusLabel()
 {
-    const bool hasDevice = audioEngine.getDeviceManager().getCurrentAudioDevice() != nullptr;
+    const bool hasDevice = pluginMode || audioEngine.getDeviceManager().getCurrentAudioDevice() != nullptr;
     const auto error     = audioEngine.getLastDeviceError();
 
     juce::String text = audioEngine.getDeviceDescription();

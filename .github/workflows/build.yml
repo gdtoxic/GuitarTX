@@ -1,6 +1,6 @@
 # Сборка Windows x64.
 #
-#  push / pull request / ручной запуск -> exe в артефакте сборки (вкладка Actions)
+#  push / pull request / ручной запуск -> exe и VST3 в артефакте сборки (вкладка Actions)
 #  опубликованный релиз (тег vX.Y.Z)   -> zip и SHA-256 прикрепляются к релизу
 name: Build
 
@@ -58,6 +58,10 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item "build/GuitarTX_artefacts/Release/GuitarTX.exe" $dir
+
+          # VST3-плагин - папка-бандл GuitarTX.vst3 (копируется целиком в C:\Program Files\Common Files\VST3)
+          New-Item -ItemType Directory -Force -Path "$dir/VST3" | Out-Null
+          Copy-Item "build/GuitarTXPlugin_artefacts/Release/VST3/GuitarTX.vst3" "$dir/VST3" -Recurse
           Copy-Item "LICENSE.md", "THIRD_PARTY_NOTICES.md" $dir
           (Get-Content "packaging/README.txt" -Raw).Replace("{{VERSION}}", $version) |
               Set-Content "$dir/README.txt" -Encoding utf8

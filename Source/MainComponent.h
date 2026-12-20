@@ -28,8 +28,20 @@ class MainComponent : public juce::Component,
                       private juce::ChangeListener
 {
 public:
-    MainComponent();
+    // asPlugin: окно VST3-плагина - звук от хоста, состояние хранится в проекте DAW
+    explicit MainComponent(bool asPlugin = false);
     ~MainComponent() override;
+
+    bool isPlugin() const noexcept { return pluginMode; }
+    AudioEngine&    getAudioEngine() noexcept { return audioEngine; }
+    MidiController& getMidi() noexcept        { return midi; }
+
+    // Плагин: всё состояние (цепочка, сессия, барабаны, MIDI, лупер) - для проекта DAW
+    std::unique_ptr<juce::XmlElement> createPluginState() const;
+    void restorePluginState(const juce::XmlElement& xml);
+    static constexpr const char* pluginStateTag = "GuitarTXPluginState";
+
+    static constexpr int windowWidth = 980, windowHeight = 720;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -49,6 +61,8 @@ private:
     // Педалборд
     void restoreRack();
     void restoreSession(const juce::XmlElement* oldRackState);
+    void applySession(const juce::XmlElement& session);
+    void syncGainKnobs();
     void migrateLegacyState(const juce::XmlElement& legacy);
     void showPanelFor(EffectBase* effect);
     void onPresetLoaded();
@@ -126,9 +140,11 @@ private:
 
     // Порядок важен: lookAndFeel живёт дольше всех компонентов,
     // settings создаётся раньше audioEngine, а UI (rack, panel) удаляется раньше движка
+    bool pluginMode = false;
     GuitarTXLookAndFeel lookAndFeel;
     AppSettings settings;
-    AudioEngine audioEngine;
+    std::unique_ptr<AudioEngine> engineOwner;
+    AudioEngine& audioEngine;
 
     AppLogo logo;
     juce::Label hintLabel;
@@ -243,7 +259,6 @@ private:
     int saveTicks = 0;
     bool changingSelection = false;
 
-    static constexpr int windowWidth = 980, windowHeight = 720;
     int headerBottom = 0;
 
     float inputDisplay  = 0.0f;

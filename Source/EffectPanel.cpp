@@ -10,11 +10,20 @@ void EffectPanel::setMidiLearnHost(MidiLearnHost* host) noexcept
     midiLearnHost = host;
 }
 
+// Окно, в котором лежит панель (несколько экземпляров плагина - у каждого свой MIDI)
+MidiLearnHost* EffectPanel::findMidiLearnHost() const
+{
+    if (auto* host = findParentComponentOfClass<MidiLearnHost>())
+        return host;
+
+    return midiLearnHost;
+}
+
 // Правый клик по заголовку/фону панели - футсвитч вкл/выкл педали
 void EffectPanel::mouseDown(const juce::MouseEvent& e)
 {
-    if (e.mods.isPopupMenu() && midiLearnHost != nullptr)
-        midiLearnHost->showMidiMenu(effect, {}, titleLabel);
+    if (auto* host = findMidiLearnHost(); e.mods.isPopupMenu() && host != nullptr)
+        host->showMidiMenu(effect, {}, titleLabel);
 }
 
 //==============================================================================
@@ -50,11 +59,11 @@ EffectPanel::EffectPanel(EffectBase& effectToEdit)
 
         auto openMenu = [this, parameterId, controlPtr]
         {
-            if (midiLearnHost != nullptr)
+            if (auto* host = findMidiLearnHost())
             {
                 juce::Component* target = controlPtr->toggle != nullptr ? static_cast<juce::Component*>(controlPtr->toggle.get())
                                                                          : static_cast<juce::Component*>(&controlPtr->slider);
-                midiLearnHost->showMidiMenu(effect, parameterId, *target);
+                host->showMidiMenu(effect, parameterId, *target);
             }
         };
 

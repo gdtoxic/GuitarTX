@@ -148,8 +148,8 @@ void MasterProcessor::processEffect(juce::AudioBuffer<float>& buffer)
             for (int ch = 0; ch < numChannels; ++ch)
                 peak = juce::jmax(peak, std::abs(data[ch][i]));
 
-            const float levelDb  = juce::Decibels::gainToDecibels(peak, -100.0f);
-            const float targetDb = computeReductionDb(levelDb, threshold, compRatio);
+            const float peakDb   = juce::Decibels::gainToDecibels(peak, -100.0f);
+            const float targetDb = computeReductionDb(peakDb, threshold, compRatio);
 
             // Подавление растёт с attack, уходит с release
             compEnvelopeDb += (targetDb - compEnvelopeDb)

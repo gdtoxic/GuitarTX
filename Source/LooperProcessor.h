@@ -67,12 +67,20 @@ public:
     // Сохранить луп (все слои) в WAV 24 бит
     bool saveToFile(const juce::File& file, juce::String& error) const;
 
+    // Загрузить свой файл (WAV / AIFF / FLAC) как луп: заменяет текущий и сразу играет
+    // (с барабанами - с ближайшего такта). Длинее maxSeconds - обрезается.
+    // Частота файла приводится к частоте движка. false - файл не читается, error - причина
+    bool loadFromFile(const juce::File& file, juce::String& error);
+
+    // Сэмпл часов графа, с которого начнётся следующий круг лупа; -1 - луп не играет
+    juce::int64 getNextLoopStart() const noexcept { return publishedNextStart.load(); }
+
     // --- ProcessorBase
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override;
 
 private:
-    enum class Command { main, stop, play, undo, redo, clear, doubleLength };
+    enum class Command { main, stop, play, undo, redo, clear, doubleLength, load };
 
     // Слой: непрерывный участок лупа [start, start + length) по кругу
     struct Region
@@ -93,6 +101,8 @@ private:
     void startRecording(juce::int64 now);
     void requestClose(juce::int64 now);
     void closeLoop(int length, juce::int64 loopStart);
+    void assignBars(bool startDrums);
+    void takeLoaded(juce::int64 now);
     void blendSeam();
     void startOverdub();
     void finishFold();
@@ -113,6 +123,12 @@ private:
     std::atomic<double> publishedPosition { 0.0 }, publishedRate { 48000.0 };
     std::atomic<bool>  publishedUndo { false }, publishedRedo { false }, publishedWaiting { false };
     std::atomic<float> peak { 0.0f };
+    std::atomic<juce::int64> publishedNextStart { -1 };
+
+    // Загруженный файл: message thread готовит буфер, аудиопоток меняет его местами с основой
+    juce::AudioBuffer<float> incoming;
+    int incomingLength = 0;
+    std::atomic<bool> incomingReady { false };
 
     // --- Аудиопоток
     double sampleRate = 48000.0;

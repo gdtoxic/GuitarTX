@@ -2,6 +2,45 @@
 
 All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.6.0] - 2026-12-20
+
+VST3 plugin, own WAV in the looper, recording from the loop start, new Drums and Looper windows.
+
+### Added
+- **VST3 plugin** (`VST3\GuitarTX.vst3` in the zip, copy it to `C:\Program Files\Common Files\VST3`): the same
+  chain, presets, snapshots, drums and looper inside a DAW (Reaper, Cubase, Studio One, Ableton Live, FL Studio).
+  The standalone exe stays.
+  - The DAW tempo drives the drums, the looper and Glitch with Sync.
+  - **Drums start and stop with the DAW transport**, from the next bar of the timeline: press Play on the drums once,
+    then they follow Play / Stop of the DAW (settings button → VST3 plugin; on by default).
+  - **Automation**: parameters Control 1–8 act as MIDI CC 102–109 on channel 16 — assign them to any knob or switch
+    with MIDI Learn (right-click the knob, then move Control N in the DAW). MIDI from the track works as from a pedal.
+  - The whole state (chain, preset, A/B, gains, drums, MIDI mappings, looper settings) is saved in the DAW project;
+    several instances are independent.
+  - Recorder, tuner, sampler work as in the app; audio device settings are hidden (the DAW owns the device).
+- **Own WAV in the looper**: Looper window → Load WAV (WAV / AIFF / FLAC, up to 60 s, any sample rate). The file
+  replaces the loop and plays right away — with the drums playing, from the next bar; without them the loop sets the
+  tempo like a recorded one.
+- **Recording from the loop start**: while the looper plays, REC starts exactly at the beginning of the next loop
+  cycle (sample-accurate, all tracks and stems) — loop takes line up in a DAW. REC ▾ → Start with the loop
+  (on by default); the record button shows "Wait loop" until then.
+
+### Changed
+- **Drums window redesigned**: the top row is always **Play** — play, tempo, Tap, kit, level, fill and
+  **Follow me** (ex-FOLLOW, now a checkbox). Below are three tabs — where the beat comes from:
+  **Pattern** (library, save / delete / clear, grid / steps / swing), **Generate** (style, density, Generate,
+  Vary, From riff) and **From riff** (big **Play a riff** button — ex-LISTEN — with a hint of what is happening,
+  from a file, from the last DI recording, **Another beat for the riff** — ex-RIFF). The step grid is always visible.
+- **Looper window redesigned**: one big button that says what it will do — **Record**, **Play**, **Overdub**;
+  under it Stop / Undo / Redo / x2; a Files row (Load WAV, Save WAV, Clear) and a Settings row (drums with the loop,
+  level). A hint line explains the current state.
+- MIDI Learn menus belong to their own window (several plugin instances do not mix up).
+
+### Tests
+- Loop from a 44.1 kHz WAV: length, position of a click after resampling, repeat period, tempo from the length.
+- Recording armed at an exact sample: DI, Wet and stems start on that sample, equal lengths.
+- Plugin engine: no audio device, host tempo applied, finite output.
+
 ## [0.5.3] - 2026-12-17
 
 Recording stems, even preset loudness, Auto level for the input.
