@@ -66,6 +66,89 @@ AudioEngine::AudioEngine(const juce::XmlElement* savedDeviceState)
     requestTopologyUpdate();
 }
 
+AudioEngine::AudioEngine(PluginMode)
+    : pluginMode(true)
+{
+    createGraph();
+    graph.enableAllBuses();
+
+    // Fade стартует заглушённым: первая сборка цепочки его откроет
+    requestTopologyUpdate();
+}
+
+void AudioEngine::prepareForHost(double sampleRate, int maximumBlockSize)
+{
+    jassert(pluginMode);
+
+    hostSampleRate.store(sampleRate);
+    hostBlockSize.store(maximumBlockSize);
+    hostLoad.reset(sampleRate, maximumBlockSize);
+
+    graph.setPlayConfigDetails(2, 2, sampleRate, maximumBlockSize);
+    graph.prepareToPlay(sampleRate, maximumBlockSize);
+}
+
+void AudioEngine::releaseForHost()
+{
+    graph.releaseResources();
+}
+
+void AudioEngine::processForHost(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const HostTransport& transport)
+{
+    const juce::AudioProcessLoadMeasurer::ScopedTimer timer(hostLoad, buffer.getNumSamples());
+
+    if (transport.bpm.has_value() && *transport.bpm > 0.0
+        && std::abs(*transport.bpm - GlobalTempo::get().getBpm()) > 1.0e-4)
+        GlobalTempo::get().setBpm(*transport.bpm);
+
+    // Барабаны с транспортом DAW: старт - с ближайшего такта таймлайна, стоп - вместе с DAW
+    if (drumsFollowHost.load() && transport.playing != hostWasPlaying)
+    {
+        if (transport.playing)
+        {
+            if (drumsArmedByHost || drums->isPlaying())
+            {
+                const double rate = hostSampleRate.load();
+                const double beatSamples = GlobalTempo::get().getBeatSamples(rate > 0.0 ? rate : 48000.0);
+                const double beatsPerBar = transport.beatsPerBarNumerator * 4.0 / juce::jmax(1, transport.beatsPerBarDenominator);
+
+                double samplesToBar = 0.0;
+
+                if (transport.ppqPosition.has_value() && beatsPerBar > 0.0)
+                {
+                    const double intoBar = std::fmod(juce::jmax(0.0, *transport.ppqPosition), beatsPerBar);
+
+                    if (intoBar > 1.0e-3 && beatsPerBar - intoBar > 1.0e-3)
+                        samplesToBar = (beatsPerBar - intoBar) * beatSamples;
+                }
+
+                drums->setPlaying(false);
+                drums->requestStartAt(listener->getNextBlockStart() + (juce::int64) std::llround(samplesToBar));
+            }
+
+            drumsArmedByHost = false;
+        }
+        else
+        {
+            drumsArmedByHost = drums->isPlaying();
+            drums->requestStartAt(-1);
+            drums->setPlaying(false);
+        }
+    }
+
+    hostWasPlaying = transport.playing;
+
+    const juce::ScopedLock lock(graph.getCallbackLock());
+
+    if (graph.isSuspended())
+    {
+        buffer.clear();
+        return;
+    }
+
+    graph.processBlock(buffer, midi);
+}
+
 int AudioEngine::getRoundTripLatency() const
 {
     if (auto* device = deviceManager.getCurrentAudioDevice())
@@ -81,8 +164,11 @@ AudioEngine::~AudioEngine()
 
     // Сначала отключаем callback, потом процессор.
     // Граф и узлы удалятся вместе с членами класса.
-    deviceManager.removeAudioCallback(&player);
-    player.setProcessor(nullptr);
+    if (! pluginMode)
+    {
+        deviceManager.removeAudioCallback(&player);
+        player.setProcessor(nullptr);
+    }
 }
 
 //==============================================================================
@@ -118,6 +204,7 @@ void AudioEngine::createGraph()
     looper   = addFixedNode(std::make_unique<LooperProcessor>(),          looperNode);
     looper->setClockSource(listener);
     looper->setDrums(drums);
+    recorder.setClockSource(listener);
     outputGain = addFixedNode(std::make_unique<GainProcessor>(),          outputGainNode);
     fade     = addFixedNode(std::make_unique<FadeProcessor>(),            fadeNode);
     meterOut = addFixedNode(std::make_unique<MeterProcessor>("MeterOut"), meterOutNode);
@@ -673,6 +760,18 @@ void AudioEngine::printCurrentDevice()
 //==============================================================================
 juce::String AudioEngine::getDeviceDescription() const
 {
+    if (pluginMode)
+    {
+        const double rate = hostSampleRate.load();
+
+        if (rate <= 0.0)
+            return "VST3 plugin  |  waiting for the host";
+
+        return "VST3 plugin  |  " + juce::String(rate, 0) + " Hz  |  "
+             + juce::String(hostBlockSize.load()) + " samples  |  "
+             + juce::String(juce::roundToInt(GlobalTempo::get().getBpm())) + " BPM from the host";
+    }
+
     auto* device = deviceManager.getCurrentAudioDevice();
 
     if (device == nullptr)

@@ -43,6 +43,32 @@ public:
 
     // savedDeviceState: XML от deviceManager.createStateXml() или nullptr
     explicit AudioEngine(const juce::XmlElement* savedDeviceState = nullptr);
+
+    // Режим плагина (VST3): своего аудиоустройства нет, граф обрабатывает блоки хоста
+    struct PluginMode {};
+    explicit AudioEngine(PluginMode);
+    bool isPlugin() const noexcept { return pluginMode; }
+
+    // Транспорт хоста на начало блока
+    struct HostTransport
+    {
+        std::optional<double> bpm;
+        std::optional<double> ppqPosition;
+        int  beatsPerBarNumerator = 4, beatsPerBarDenominator = 4;
+        bool playing = false;
+    };
+
+    // Плагин: аудиопоток хоста
+    void prepareForHost(double sampleRate, int maximumBlockSize);
+    void processForHost(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const HostTransport& transport);
+    void releaseForHost();
+    double getHostSampleRate() const noexcept { return hostSampleRate.load(); }
+    int    getHostBlockSize() const noexcept  { return hostBlockSize.load(); }
+    double getHostLoad() const noexcept       { return hostLoad.getLoadAsProportion(); }
+
+    // Барабаны стартуют и останавливаются вместе с транспортом DAW (с начала такта)
+    void setDrumsFollowHost(bool shouldFollow) noexcept { drumsFollowHost.store(shouldFollow); }
+    bool getDrumsFollowHost() const noexcept            { return drumsFollowHost.load(); }
     ~AudioEngine() override;
 
     juce::AudioDeviceManager& getDeviceManager() { return deviceManager; }
@@ -155,6 +181,14 @@ private:
     juce::AudioProcessorGraph graph;
 
     juce::String lastDeviceError;
+
+    // Плагин
+    bool pluginMode = false;
+    std::atomic<double> hostSampleRate { 0.0 };
+    std::atomic<int>    hostBlockSize { 0 };
+    juce::AudioProcessLoadMeasurer hostLoad;
+    std::atomic<bool>   drumsFollowHost { true };
+    bool hostWasPlaying = false, drumsArmedByHost = false;   // аудиопоток
 
     Node::Ptr audioInputNode, audioOutputNode;
     Node::Ptr recorderInNode, recorderOutNode, stemGuitarNode, stemLoopNode, stemDrumsNode;

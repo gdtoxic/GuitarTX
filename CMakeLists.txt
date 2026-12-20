@@ -4,11 +4,12 @@
 #   cmake -B build -A x64 -DGUITARTX_JUCE_DIR="C:/Program Files/JUCE"   # или свой JUCE
 #   cmake --build build --config Release
 #
-# Готовый exe: build/GuitarTX_artefacts/Release/GuitarTX.exe
+# Готовый exe:   build/GuitarTX_artefacts/Release/GuitarTX.exe
+# VST3-плагин:   build/GuitarTXPlugin_artefacts/Release/VST3/GuitarTX.vst3
 
 cmake_minimum_required(VERSION 3.22)
 
-project(GuitarTX VERSION 0.5.3 LANGUAGES C CXX)
+project(GuitarTX VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +20,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(GUITARTX_JUCE_TAG "9.0.2" CACHE STRING "Версия JUCE для автозагрузки")
 set(GUITARTX_JUCE_DIR "" CACHE PATH "Папка с локальным JUCE (пусто = скачать)")
 option(GUITARTX_BUILD_TESTS "Собрать интеграционные тесты (GuitarTXTests)" OFF)
+option(GUITARTX_BUILD_PLUGIN "Собрать VST3-плагин (GuitarTXPlugin)" ON)
 
 if(GUITARTX_JUCE_DIR)
     add_subdirectory("${GUITARTX_JUCE_DIR}" JUCE EXCLUDE_FROM_ALL)
@@ -88,6 +90,69 @@ target_link_libraries(GuitarTX
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# VST3-плагин: тот же движок и интерфейс, звук и темп - от DAW, состояние - в проекте
+if(GUITARTX_BUILD_PLUGIN)
+    juce_add_plugin(GuitarTXPlugin
+        PRODUCT_NAME                "GuitarTX"
+        COMPANY_NAME                "GuitarTX"
+        VERSION                     ${PROJECT_VERSION}
+        BUNDLE_ID                   "com.guitartx.plugin"
+        PLUGIN_MANUFACTURER_CODE    Gtxa
+        PLUGIN_CODE                 Gtx1
+        FORMATS                     VST3
+        IS_SYNTH                    FALSE
+        NEEDS_MIDI_INPUT            TRUE
+        NEEDS_MIDI_OUTPUT           FALSE
+        IS_MIDI_EFFECT              FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        VST3_CATEGORIES             Fx Distortion
+        COPY_PLUGIN_AFTER_BUILD     FALSE)
+
+    juce_generate_juce_header(GuitarTXPlugin)
+
+    # Всё, кроме точки входа приложения (Main.cpp)
+    set(GUITARTX_PLUGIN_SOURCES ${GUITARTX_SOURCES})
+    list(FILTER GUITARTX_PLUGIN_SOURCES EXCLUDE REGEX "/Main\\.cpp$")
+
+    target_sources(GuitarTXPlugin PRIVATE
+        ${GUITARTX_PLUGIN_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/PluginProcessor.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/PluginProcessor.cpp")
+
+    target_include_directories(GuitarTXPlugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+
+    target_compile_definitions(GuitarTXPlugin PUBLIC
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+
+    if(MSVC)
+        target_compile_options(GuitarTXPlugin PRIVATE /bigobj /utf-8)
+    endif()
+
+    target_link_libraries(GuitarTXPlugin
+        PRIVATE
+            juce::juce_audio_basics
+            juce::juce_audio_devices
+            juce::juce_audio_formats
+            juce::juce_audio_plugin_client
+            juce::juce_audio_processors
+            juce::juce_audio_processors_headless
+            juce::juce_audio_utils
+            juce::juce_core
+            juce::juce_data_structures
+            juce::juce_dsp
+            juce::juce_events
+            juce::juce_graphics
+            juce::juce_gui_basics
+            juce::juce_gui_extra
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+endif()
 
 # Интеграционные тесты: DSP и пресеты без аудиоустройства и UI
 if(GUITARTX_BUILD_TESTS)

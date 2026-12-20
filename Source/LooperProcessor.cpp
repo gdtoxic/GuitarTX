@@ -190,6 +190,11 @@ void LooperProcessor::closeLoop(int newLength, juce::int64 loopStart)
     if (tailRemaining == 0)
         blendSeam();
 
+    assignBars(true);
+}
+
+void LooperProcessor::assignBars(bool startDrums)
+{
     juce::int64 previousBar = 0;
     double bar = 0.0;
 
@@ -221,8 +226,27 @@ void LooperProcessor::closeLoop(int newLength, juce::int64 loopStart)
         bars = 0;
 
     // Барабаны вступают ровно с началом лупа (тот же сэмпл - они дальше в графе)
-    if (drumsWithLoop.load() && drums != nullptr && ! drums->isRunningNow() && bars > 0)
+    if (startDrums && drumsWithLoop.load() && drums != nullptr && ! drums->isRunningNow() && bars > 0)
         drums->requestStartAt(loopOrigin);
+}
+
+void LooperProcessor::takeLoaded(juce::int64 now)
+{
+    if (! incomingReady.load(std::memory_order_acquire))
+        return;
+
+    if (incoming.getNumSamples() >= base.getNumSamples() && incomingLength > 0)
+    {
+        reset();
+        std::swap(base, incoming);   // без копирования: старая основа уходит в incoming
+        length = juce::jmin(incomingLength, maxLength);
+        loopOrigin = now;
+        state = State::stopped;
+        assignBars(false);
+        handle(Command::play, now);
+    }
+
+    incomingReady.store(false, std::memory_order_release);
 }
 
 void LooperProcessor::blendSeam()
@@ -387,6 +411,10 @@ void LooperProcessor::handle(Command command, juce::int64 now)
         case Command::doubleLength:
             if (state == State::playing || state == State::stopped)
                 doDouble();
+            break;
+
+        case Command::load:
+            takeLoaded(now);
             break;
     }
 }
@@ -558,6 +586,14 @@ void LooperProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     publishedUndo.store(regionC.length > 0 && layerVisible);
     publishedRedo.store(regionC.length > 0 && ! layerVisible);
     publishedWaiting.store(state == State::armed || pendingLength > 0 || playAt >= 0);
+
+    // Начало следующего круга (для записи "с начала лупа")
+    if ((state == State::playing || state == State::overdubbing) && length > 0)
+        publishedNextStart.store(blockStart + numSamples + (length - position) % length);
+    else if (state == State::stopped && playAt >= 0)
+        publishedNextStart.store(playAt);
+    else
+        publishedNextStart.store(-1);
 }
 
 //==============================================================================
@@ -616,4 +652,88 @@ bool LooperProcessor::saveToFile(const juce::File& file, juce::String& error) co
     }
 
     return writer->writeFromAudioSampleBuffer(mix, 0, n);
+}
+
+//==============================================================================
+bool LooperProcessor::loadFromFile(const juce::File& file, juce::String& error)
+{
+    if (incomingReady.load(std::memory_order_acquire))
+    {
+        error = "The previous file is still loading";
+        return false;
+    }
+
+    const double rate = publishedRate.load();
+    const int capacity = juce::roundToInt(maxSeconds * rate) + juce::jmax(16, juce::roundToInt(fadeSeconds * rate));
+
+    if (base.getNumSamples() == 0 || capacity != base.getNumSamples())
+    {
+        error = "Audio is not running";
+        return false;
+    }
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+
+    if (reader == nullptr)
+    {
+        error = "Cannot read " + file.getFileName() + " (WAV, AIFF or FLAC)";
+        return false;
+    }
+
+    if (reader->lengthInSamples < 16 || reader->sampleRate <= 0.0)
+    {
+        error = file.getFileName() + " is empty";
+        return false;
+    }
+
+    // Читаем не больше, чем влезет после пересчёта частоты
+    const double ratio = reader->sampleRate / rate;
+    const auto sourceLength = (int) juce::jmin<juce::int64>(reader->lengthInSamples,
+                                                             (juce::int64) std::ceil(maxSeconds * reader->sampleRate));
+
+    juce::AudioBuffer<float> source(2, sourceLength);
+    source.clear();
+    reader->read(&source, 0, sourceLength, 0, true, true);
+
+    if (reader->numChannels == 1)
+        source.copyFrom(1, 0, source, 0, 0, sourceLength);
+
+    const int n = juce::jlimit(1, juce::roundToInt(maxSeconds * rate), (int) std::floor(sourceLength / ratio));
+
+    // incoming сейчас не трогает аудиопоток (incomingReady == false)
+    if (incoming.getNumSamples() != capacity || incoming.getNumChannels() != 2)
+        incoming.setSize(2, capacity, false, false, false);
+
+    incoming.clear();
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        if (std::abs(ratio - 1.0) < 1.0e-9)
+        {
+            incoming.copyFrom(ch, 0, source, ch, 0, juce::jmin(n, sourceLength));
+        }
+        else
+        {
+            juce::LagrangeInterpolator interpolator;
+            interpolator.process(ratio, source.getReadPointer(ch), incoming.getWritePointer(ch), n,
+                                 sourceLength, 0);
+        }
+    }
+
+    // Короткие фейды на краях: шов лупа без щелчка
+    const int fade = juce::jmin(n / 4, juce::jmax(16, juce::roundToInt(fadeSeconds * rate)));
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        incoming.applyGainRamp(ch, 0, fade, 0.0f, 1.0f);
+        incoming.applyGainRamp(ch, n - fade, fade, 1.0f, 0.0f);
+    }
+
+    incomingLength = n;
+    incomingReady.store(true, std::memory_order_release);
+    push(Command::load);
+    return true;
 }

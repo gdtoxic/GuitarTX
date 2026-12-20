@@ -35,6 +35,9 @@ public:
 
     // Аудиопоток (драм-машина): начало текущего блока и атаки, найденные в нём
     juce::int64 getBlockStart() const noexcept     { return blockStart.load(); }
+
+    // Начало СЛЕДУЮЩЕГО блока (= начало текущего для узлов, стоящих в графе раньше Listen)
+    juce::int64 getNextBlockStart() const noexcept { return nextBlockStart.load(); }
     bool popOnset(Onset& onset) noexcept;
 
     // --- ProcessorBase
@@ -48,7 +51,7 @@ private:
     std::atomic<bool> capturing { false }, detecting { false };
     std::atomic<double> currentRate { 48000.0 };
     std::atomic<float>  inputPeak { 0.0f };
-    std::atomic<juce::int64> blockStart { 0 };
+    std::atomic<juce::int64> blockStart { 0 }, nextBlockStart { 0 };
 
     juce::AbstractFifo captureFifo { captureCapacity };
     std::vector<float> captureData;

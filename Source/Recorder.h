@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <array>
 #include "ProcessorBase.h"
+#include "ListenProcessor.h"
 
 // Рекордер: WAV-файлы одинаковой длины с общим началом - их можно сразу класть на дорожки в DAW.
 //
@@ -35,6 +36,7 @@ public:
         bool       recordDi    = true;
         bool       recordWet   = true;
         bool       recordStems = false;   // Guitar / Loop / Drums
+        bool       syncToLoop  = true;    // лупер играет - запись начинается с начала круга
         Format     format    = Format::pcm24;
         juce::File folder;   // пусто = Документы\GuitarTX\Recordings
     };
@@ -55,6 +57,14 @@ public:
     bool   start(juce::String& error);   // false + текст ошибки (нет устройства, нет доступа к папке)
     void   stop();
     bool   isRecording() const noexcept { return recording; }
+
+    // Старт ровно в сэмпл startTime часов графа (например, с начала лупа).
+    // Файлы создаются сразу, звук пишется с этого момента. -1 - сразу
+    bool   startAt(juce::int64 startTime, juce::String& error);
+    bool   isWaitingToStart() const noexcept { return recording && armedStart.load() >= 0; }
+
+    // Часы графа (узел Listen); задаёт AudioEngine
+    void   setClockSource(ListenProcessor* source) noexcept { clockSource = source; }
     double getRecordedSeconds() const noexcept;
 
     // Файлы последней записи (пустые, если дорожка не писалась)
@@ -126,6 +136,9 @@ private:
 
     std::atomic<bool>   requested { false };   // message thread -> аудиопоток
     bool                blockRecording = false; // только аудиопоток: защёлкивается в начале блока
+    int                 blockOffset = 0;        // только аудиопоток: первый записываемый сэмпл блока
+    std::atomic<juce::int64> armedStart { -1 }; // старт с этого сэмпла часов графа (-1 - сразу)
+    ListenProcessor*    clockSource = nullptr;
     std::atomic<juce::int64> samplesRecorded { 0 };
     std::atomic<double> currentSampleRate { 0.0 };
     std::atomic<int>    currentBlockSize { 512 };
