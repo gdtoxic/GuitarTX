@@ -26,14 +26,14 @@ VST3 plugin, own WAV in the looper, recording from the loop start, new Drums and
   (on by default); the record button shows "Wait loop" until then.
 
 ### Changed
-- **Drums window redesigned** (Russian labels): the top row is always "Игра" — play, tempo, Tap, kit, level, fill,
-  **«Следовать за мной»** (ex-FOLLOW, now a checkbox). Below are three tabs — where the beat comes from:
-  **«Паттерн»** (library, save / delete / clear, grid / steps / swing), **«Сгенерировать»** (style, density,
-  «Новый бит», «Вариация», «По риффу»), **«Из риффа»** (big «Сыграй рифф» button — ex-LISTEN — with a hint of what is
-  happening, from a file, from the last DI recording, «Ещё вариант по риффу» — ex-RIFF). The step grid is always visible.
-- **Looper window redesigned** (Russian labels): one big button that says what it will do — «Записать», «Играть»,
-  «Наложить»; under it Стоп / Отмена / Повтор / x2; a Files row (Загрузить WAV, Сохранить WAV, Очистить) and a
-  Settings row (Барабаны вместе с лупом, Громкость). A hint line explains the current state.
+- **Drums window redesigned**: the top row is always **Play** — play, tempo, Tap, kit, level, fill and
+  **Follow me** (ex-FOLLOW, now a checkbox). Below are three tabs — where the beat comes from:
+  **Pattern** (library, save / delete / clear, grid / steps / swing), **Generate** (style, density, Generate,
+  Vary, From riff) and **From riff** (big **Play a riff** button — ex-LISTEN — with a hint of what is happening,
+  from a file, from the last DI recording, **Another beat for the riff** — ex-RIFF). The step grid is always visible.
+- **Looper window redesigned**: one big button that says what it will do — **Record**, **Play**, **Overdub**;
+  under it Stop / Undo / Redo / x2; a Files row (Load WAV, Save WAV, Clear) and a Settings row (drums with the loop,
+  level). A hint line explains the current state.
 - MIDI Learn menus belong to their own window (several plugin instances do not mix up).
 
 ### Tests

@@ -1,7 +1,6 @@
 #include "LooperWindow.h"
 #include "GuitarTXLookAndFeel.h"
 #include "HeaderWidgets.h"
-#include "UiText.h"
 
 namespace
 {
@@ -134,18 +133,17 @@ public:
         setWantsKeyboardFocus(true);
 
         // Главная кнопка: на ней написано, что произойдёт по нажатию
-        mainButton.setTooltip(u8text("Записать -> Играть -> Наложить -> Играть (пробел). "
-                                     "Футсвитч: двойное нажатие - стоп, удержание 2 с - очистить"));
+        mainButton.setTooltip("Record -> Play -> Overdub -> Play (Space). Footswitch: double press - stop, hold 2 s - clear");
         mainButton.onClick = [this] { looper.pressMain(); };
         addAndMakeVisible(mainButton);
 
-        stopButton.setText(u8text("Стоп"));
-        undoButton.setText(u8text("Отмена"));
-        redoButton.setText(u8text("Повтор"));
-        doubleButton.setText(u8text("x2"));
-        loadButton.setText(u8text("Загрузить WAV..."));
-        saveButton.setText(u8text("Сохранить WAV"));
-        clearButton.setText(u8text("Очистить"));
+        stopButton.setText("Stop");
+        undoButton.setText("Undo");
+        redoButton.setText("Redo");
+        doubleButton.setText("x2");
+        loadButton.setText("Load WAV...");
+        saveButton.setText("Save WAV");
+        clearButton.setText("Clear");
 
         stopButton.onClick   = [this] { looper.stop(); };
         undoButton.onClick   = [this] { looper.undo(); };
@@ -155,26 +153,24 @@ public:
         saveButton.onClick   = [this] { save(); };
         clearButton.onClick  = [this] { looper.clear(); };
 
-        stopButton.setTooltip(u8text("Остановить (снова играть - главной кнопкой)"));
-        undoButton.setTooltip(u8text("Убрать последнее наложение"));
-        redoButton.setTooltip(u8text("Вернуть последнее наложение"));
-        doubleButton.setTooltip(u8text("Удвоить длину лупа (наложения вливаются в луп)"));
-        loadButton.setTooltip(u8text("Свой WAV / AIFF / FLAC как луп: заменяет текущий и сразу играет "
-                                     "(с барабанами - с ближайшего такта). До 60 с"));
-        saveButton.setTooltip(u8text("Сохранить луп в Documents\\GuitarTX\\Recordings\\Loops"));
-        clearButton.setTooltip(u8text("Стереть луп (футсвитч: удержание 2 с)"));
+        stopButton.setTooltip("Stop (play again with the main button)");
+        undoButton.setTooltip("Undo the last overdub");
+        redoButton.setTooltip("Bring the last overdub back");
+        doubleButton.setTooltip("Double the loop length (layers are merged into the loop)");
+        loadButton.setTooltip("Your own WAV / AIFF / FLAC as the loop: replaces the current one and plays right away (with drums - from the next bar). Up to 60 s");
+        saveButton.setTooltip("Save the loop to Documents\\GuitarTX\\Recordings\\Loops");
+        clearButton.setTooltip("Erase the loop (footswitch: hold 2 s)");
 
         for (auto* b : { &stopButton, &undoButton, &redoButton, &doubleButton, &loadButton, &saveButton, &clearButton })
             addAndMakeVisible(*b);
 
-        drumsToggle.setButtonText(u8text("Барабаны вместе с лупом"));
-        drumsToggle.setTooltip(u8text("Свободный луп (барабаны стоят) задаёт темп и запускает барабаны ровно с его начала; "
-                                      "стоп лупа останавливает и барабаны"));
+        drumsToggle.setButtonText("Drums start / stop with the loop");
+        drumsToggle.setTooltip("A free loop (drums stopped) sets the tempo and starts the drums exactly at its start; stopping the loop stops the drums");
         drumsToggle.setToggleState(looper.getDrumsWithLoop(), juce::dontSendNotification);
         drumsToggle.onClick = [this] { looper.setDrumsWithLoop(drumsToggle.getToggleState()); };
         addAndMakeVisible(drumsToggle);
 
-        levelLabel.setText(u8text("Громкость"), juce::dontSendNotification);
+        levelLabel.setText("Level", juce::dontSendNotification);
         levelLabel.setFont(juce::FontOptions(13.0f));
         levelLabel.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::mutedText);
         levelLabel.setJustificationType(juce::Justification::centredRight);
@@ -221,9 +217,9 @@ public:
     void paint(juce::Graphics& g) override
     {
         g.fillAll(GuitarTXLookAndFeel::background);
-        GuitarTXLookAndFeel::drawSection(g, loopCard, u8text("Луп"));
-        GuitarTXLookAndFeel::drawSection(g, filesCard, u8text("Файлы"));
-        GuitarTXLookAndFeel::drawSection(g, settingsCard, u8text("Настройки"));
+        GuitarTXLookAndFeel::drawSection(g, loopCard, "Loop");
+        GuitarTXLookAndFeel::drawSection(g, filesCard, "Files");
+        GuitarTXLookAndFeel::drawSection(g, settingsCard, "Settings");
     }
 
     void resized() override
@@ -287,12 +283,12 @@ private:
 
         switch (state)
         {
-            case S::empty:       return u8text("Записать");
-            case S::armed:       return u8text("Не ждать (отмена)");
-            case S::recording:   return u8text("Играть");
-            case S::playing:     return u8text("Наложить");
-            case S::overdubbing: return u8text("Играть");
-            case S::stopped:     return u8text("Играть");
+            case S::empty:       return "Record";
+            case S::armed:       return "Cancel waiting";
+            case S::recording:   return "Play";
+            case S::playing:     return "Overdub";
+            case S::overdubbing: return "Play";
+            case S::stopped:     return "Play";
         }
 
         return {};
@@ -304,12 +300,12 @@ private:
 
         switch (state)
         {
-            case S::empty:       return u8text("Пусто");
-            case S::armed:       return u8text("Жду долю...");
-            case S::recording:   return u8text("Запись");
-            case S::playing:     return u8text("Играет");
-            case S::overdubbing: return u8text("Наложение");
-            case S::stopped:     return u8text("Стоит");
+            case S::empty:       return "Empty";
+            case S::armed:       return "Waiting for the downbeat...";
+            case S::recording:   return "Recording";
+            case S::playing:     return "Playing";
+            case S::overdubbing: return "Overdub";
+            case S::stopped:     return "Stopped";
         }
 
         return {};
@@ -356,9 +352,9 @@ private:
         if (hasLoop)
         {
             if (const int bars = looper.getBars(); bars > 0)
-                meta << bars << u8text(bars == 1 ? " такт   " : bars < 5 ? " такта   " : " тактов   ");
+                meta << bars << (bars == 1 ? " bar   " : " bars   ");
 
-            meta << juce::String(looper.getLengthSeconds(), 2) << u8text(" с");
+            meta << juce::String(looper.getLengthSeconds(), 2) << " s";
         }
 
         metaLabel.setText(meta, juce::dontSendNotification);
@@ -366,17 +362,17 @@ private:
         juce::String info;
 
         if (looper.isWaitingForBar())
-            info = u8text("Жду сильную долю...");
+            info = "Waiting for the downbeat...";
         else if (state == S::empty)
-            info = u8text("Пробел / футсвитч - запись. Если играют барабаны, луп выравнивается по тактам");
+            info = "Space / footswitch: record. With drums playing the loop snaps to bars";
         else if (state == S::recording)
-            info = u8text("Нажми ещё раз в конце фразы - луп замкнётся и заиграет");
+            info = "Press again at the end of the phrase - the loop closes and plays";
         else if (state == S::overdubbing)
-            info = u8text("Накладываешь новый слой. \"Отмена\" уберёт его");
+            info = "Overdubbing a new layer. Undo removes it";
         else if (state == S::playing)
-            info = u8text("Играет. \"Наложить\" - добавить слой поверх");
+            info = "Playing. Overdub adds a layer on top";
         else
-            info = u8text("Луп стоит. \"Играть\" - продолжить с начала");
+            info = "Stopped. Play continues from the start";
 
         if (infoLabel.getText() != info && ! showingMessage)
             infoLabel.setText(info, juce::dontSendNotification);
@@ -404,14 +400,14 @@ private:
                                                                 ".wav", false);
         juce::String error;
 
-        showMessage(looper.saveToFile(file, error) ? u8text("Сохранено: ") + file.getFullPathName()
-                                                   : u8text("Не сохранилось: ") + error);
+        showMessage(looper.saveToFile(file, error) ? "Saved: " + file.getFullPathName()
+                                                   : "Save failed: " + error);
     }
 
     void chooseFile()
     {
         const auto folder = loopsFolder();
-        chooser = std::make_unique<juce::FileChooser>(u8text("Файл для лупа"),
+        chooser = std::make_unique<juce::FileChooser>("File for the loop",
                                                       folder.isDirectory() ? folder : juce::File(),
                                                       "*.wav;*.aif;*.aiff;*.flac");
         juce::Component::SafePointer<Content> safeThis(this);
@@ -427,8 +423,8 @@ private:
                                  juce::String error;
 
                                  safeThis->showMessage(safeThis->looper.loadFromFile(file, error)
-                                                           ? u8text("Загружен: ") + file.getFileName()
-                                                           : u8text("Не загрузился: ") + error);
+                                                           ? "Loaded: " + file.getFileName()
+                                                           : "Load failed: " + error);
                              });
     }
 
@@ -451,7 +447,7 @@ private:
 
 //==============================================================================
 LooperWindow::LooperWindow(LooperProcessor& looper)
-    : DocumentWindow(u8text("Лупер"), GuitarTXLookAndFeel::background, DocumentWindow::closeButton)
+    : DocumentWindow("Looper", GuitarTXLookAndFeel::background, DocumentWindow::closeButton)
 {
     content = new Content(looper);
 
