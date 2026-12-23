@@ -56,7 +56,8 @@ public:
             auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter);
 
             if (ranged == nullptr || ranged->getParameterID() == EffectBase::enabledParameterId
-                || dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr)
+                || dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr
+                || dynamic_cast<juce::AudioParameterChoice*>(parameter) != nullptr)
                 continue;
 
             knobs.push_back(ranged);
@@ -497,7 +498,7 @@ void RouteCanvas::paint(juce::Graphics& g)
     {
         juce::Path shape;
         shape.addRectangle(area.withSizeKeepingCentre(area.getWidth() * 0.72f, area.getHeight() * 0.72f));
-        shape.applyTransform(juce::AffineTransform::rotation(juce::MathConstants<float>::quarterPi, area.getCentreX(), area.getCentreY()));
+        shape.applyTransform(juce::AffineTransform::rotation(juce::MathConstants<float>::pi * 0.25f, area.getCentreX(), area.getCentreY()));
 
         g.setColour(isSelected ? GuitarTXLookAndFeel::accent : (isHover ? juce::Colour(0xff8a939c) : juce::Colour(0xff6b737b)));
         g.fillPath(shape);
@@ -638,9 +639,7 @@ void RouteCanvas::mouseDown(const juce::MouseEvent& e)
 
     if (auto slot = slotUnderMouse(e.position))
     {
-        if (onAddRequested != nullptr)
-            onAddRequested(*slot);
-        else
+        if (onAddRequested == nullptr || ! onAddRequested(*slot))
             showAddMenu(*slot);
 
         return;
@@ -853,7 +852,7 @@ void RouteCanvas::showAddMenu(const Slot& slot)
         }
     }
 
-    constexpr int splitHereId = 900, sortByGroupId = 1000, sortAlphabeticalId = 1001;
+    static constexpr int splitHereId = 900, sortByGroupId = 1000, sortAlphabeticalId = 1001;
 
     menu.addSeparator();
 
@@ -931,7 +930,7 @@ void RouteCanvas::showPedalMenu(EffectBase& effect, juce::Component& target)
 
 void RouteCanvas::showRouteMenu(juce::Point<int> where)
 {
-    constexpr int splitId = 1, serialId = 2, blendId = 3, unsplitId = 4;
+    static constexpr int splitId = 1, serialId = 2, blendId = 3, unsplitId = 4;
 
     juce::PopupMenu menu;
     menu.addSectionHeader("Route");
@@ -1005,6 +1004,21 @@ void RouteCanvas::removeEffect(EffectBase* effect)
     tiles.clear();
     engine.removeEffect(index, lane);
     changed();
+}
+
+juce::String RouteCanvas::describeSlot(const Slot& slot) const
+{
+    const juce::String position = "position " + juce::String(slot.index + 1);
+
+    switch (slot.lane)
+    {
+        case Lane::main:  return (engine.isSplit() ? "before the split, " : "the chain, ") + position;
+        case Lane::pathA: return "path A, " + position;
+        case Lane::pathB: return "path B, " + position;
+        case Lane::post:  return "after the merge, " + position;
+    }
+
+    return position;
 }
 
 void RouteCanvas::changed()

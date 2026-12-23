@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "EffectRegistry.h"
 #include "PitchDetector.h"
 #include "NoiseGateProcessor.h"
 #include "OverdriveProcessor.h"
@@ -123,6 +124,26 @@ MainComponent::MainComponent(bool asPlugin)
     routeViewport.setScrollBarsShown(false, true);
     routeViewport.setScrollBarThickness(8);
     addAndMakeVisible(routeViewport);
+
+    routeCanvas.onAddRequested = [this](const RouteCanvas::Slot& slot)
+    {
+        if (! library.isVisible())
+            return false;
+
+        libraryTarget = slot;
+        library.setTargetText(routeCanvas.describeSlot(slot));
+        return true;
+    };
+
+    library.onAdd      = [this](const juce::String& typeId) { addFromLibrary(typeId); };
+    library.onTemplate = [this](EffectLibrary::Template preset) { applyRouteTemplate(preset); };
+    library.onClose    = [this] { setLibraryVisible(false); };
+    addChildComponent(library);
+
+    libraryButton.setTooltip("Effect library: what each pedal does, where to put it, route templates and tips");
+    libraryButton.setClickingTogglesState(false);
+    libraryButton.onClick = [this] { setLibraryVisible(! library.isVisible()); };
+    addAndMakeVisible(libraryButton);
 
     sceneTabs.onSelect = [this](int scene) { selectScene(scene); };
     sceneTabs.onMenu   = [this](int scene, juce::Component&) { showSceneMenu(scene); };
@@ -1517,6 +1538,88 @@ void MainComponent::refreshRacks()
     routeCanvas.setSelectedEffect(all.empty() ? nullptr : all.front());
 }
 
+void MainComponent::setLibraryVisible(bool shouldBeVisible)
+{
+    libraryTarget.reset();
+    library.setTargetText({});
+    library.setVisible(shouldBeVisible);
+    libraryButton.setToggleState(shouldBeVisible, juce::dontSendNotification);
+
+    if (shouldBeVisible)
+        library.toFront(false);
+
+    resized();
+}
+
+void MainComponent::addFromLibrary(const juce::String& typeId)
+{
+    using L = AudioEngine::Lane;
+    RouteCanvas::Slot slot;
+
+    if (libraryTarget.has_value())
+    {
+        slot = *libraryTarget;
+    }
+    else
+    {
+        // После выбранной педали, иначе - в конец цепочки до деления
+        L lane = L::main;
+        int index = -1;
+
+        if (auto* effect = routeCanvas.getSelectedEffect(); effect != nullptr && audioEngine.locate(effect, lane, index))
+            slot = { lane, index + 1, {} };
+        else
+            slot = { L::main, audioEngine.getNumEffects(L::main), {} };
+
+        // Sub 808 - только в ветку: без деления создаём его (B в режиме Blend, как раньше параллель)
+        if (EffectRegistry::isParallelOnly(typeId) && slot.lane != L::pathA && slot.lane != L::pathB)
+        {
+            if (! audioEngine.isSplit())
+            {
+                audioEngine.setSplit(true);
+                audioEngine.setPathBMode(AudioEngine::PathBMode::blend);
+            }
+
+            slot = { L::pathB, audioEngine.getNumEffects(L::pathB), {} };
+        }
+    }
+
+    libraryTarget.reset();
+    library.setTargetText({});
+
+    if (routeCanvas.addEffectAt(typeId, slot))
+        saveStateIfChanged();
+}
+
+void MainComponent::applyRouteTemplate(EffectLibrary::Template preset)
+{
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+                                     .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                                     .withTitle(EffectLibrary::templateName(preset))
+                                     .withMessage("Replace the pedals of this preset with the \"" + EffectLibrary::templateName(preset)
+                                                  + "\" route? Undo brings them back.")
+                                     .withButton("Replace")
+                                     .withButton("Cancel"),
+                                 [safeThis, preset](int result)
+                                 {
+                                     if (safeThis == nullptr || result != 1)
+                                         return;
+
+                                     {
+                                         const juce::ScopedValueSetter<bool> guard(safeThis->changingSelection, true);
+                                         safeThis->routeCanvas.setSelectedEffect(nullptr);
+                                     }
+
+                                     safeThis->showPanelFor(nullptr);
+                                     EffectLibrary::applyTemplate(safeThis->audioEngine, preset);
+                                     safeThis->refreshRacks();
+                                     safeThis->saveStateIfChanged();
+                                     safeThis->showTransientStatus("Route: " + EffectLibrary::templateName(preset), 3.0);
+                                 });
+}
+
 void MainComponent::onRouteSelection(EffectBase* effect)
 {
     if (changingSelection)
@@ -2058,10 +2161,17 @@ void MainComponent::resized()
 
     area.removeFromTop(10);
 
-    // Вкладки сцен | подсказка | Master справа
+    // Вкладки сцен | подсказка | Library, Master справа
     auto mainTitle = area.removeFromTop(24);
+    const int libraryTop = mainTitle.getY();
     masterButton.setBounds(mainTitle.removeFromRight(170));
+    mainTitle.removeFromRight(6);
+    libraryButton.setBounds(mainTitle.removeFromRight(80));
     mainTitle.removeFromRight(10);
+
+    // Библиотека - справа поверх педалборда и панели параметров
+    if (library.isVisible())
+        library.setBounds(getWidth() - 20 - 330, libraryTop + 28, 330, statusRow.getY() - 8 - (libraryTop + 28));
     sceneTabs.setBounds(mainTitle.removeFromLeft(4 * 130));
     mainTitle.removeFromLeft(10);
     hintLabel.setBounds(mainTitle);

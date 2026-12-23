@@ -54,8 +54,11 @@ public:
     static bool isPickerAlphabetical() noexcept                           { return pickerAlphabetical; }
     std::function<void()> onPickerSortChanged;
 
-    // Открыть библиотеку эффектов для этого места (если задано - вместо меню)
-    std::function<void(const Slot&)> onAddRequested;
+    // Клик по "+": true - место принято (например, библиотекой эффектов), иначе - меню "+"
+    std::function<bool(const Slot&)> onAddRequested;
+
+    // "Путь A, позиция 2" - для подписей
+    juce::String describeSlot(const Slot& slot) const;
 
     static const juce::var pedalDragDescription;
     static constexpr const char* libraryDragPrefix = "GuitarTX.Library:";
@@ -129,6 +132,7 @@ private:
 // Вкладки сцен над схемой: имя, точка - у сцены есть свои значения.
 // Клик - переключить, правый клик - копировать / переименовать (колбэк)
 class SceneTabs : public juce::Component,
+                  public juce::SettableTooltipClient,
                   private juce::Timer
 {
 public:

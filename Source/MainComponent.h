@@ -10,6 +10,7 @@
 #include "PresetBar.h"
 #include "PresetManager.h"
 #include "RouteCanvas.h"
+#include "EffectLibrary.h"
 #include "TunerComponent.h"
 #include "MidiController.h"
 #include "MidiWindow.h"
@@ -236,6 +237,14 @@ private:
     RouteCanvas routeCanvas { audioEngine };
     juce::Viewport routeViewport;
     SceneTabs sceneTabs { audioEngine };
+
+    // Библиотека эффектов справа поверх педалборда; "+" при открытой библиотеке выбирает место
+    EffectLibrary library { audioEngine };
+    juce::TextButton libraryButton { "Library" };
+    std::optional<RouteCanvas::Slot> libraryTarget;
+    void setLibraryVisible(bool shouldBeVisible);
+    void addFromLibrary(const juce::String& typeId);
+    void applyRouteTemplate(EffectLibrary::Template preset);
     std::unique_ptr<EffectPanel> panel;
     juce::Viewport panelViewport;   // прокрутка, если панель выше свободного места
 
