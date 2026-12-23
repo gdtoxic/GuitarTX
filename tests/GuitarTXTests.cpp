@@ -876,7 +876,7 @@ static juce::AudioBuffer<float> renderLegacyRack(const juce::XmlElement& rack, c
 static void testRouteProcessors()
 {
     const double sr = 48000.0;
-    const int block = 256, length = (int) sr;
+    const int block = 256, length = 187 * block;   // кратно блоку, ~1 с
 
     auto renderSine = [&](double freq, auto&& configure)
     {
@@ -1058,16 +1058,17 @@ static void testScenes()
 
     // Старый формат: снапшот B активен -> сцена 2, A -> сцена 1
     auto legacy = juce::parseXML(R"(<GuitarTXRack version="2" snapshot="B">
-        <Effect type="distortion"><PARAMS><PARAM id="gain" value="70"/><SNAPSHOT gain="0.2"/></PARAMS></Effect>
+        <Effect type="distortion"><PARAMS><PARAM id="gain" value="50"/><SNAPSHOT gain="0.2"/></PARAMS></Effect>
     </GuitarTXRack>)");
 
     AudioEngine old;
     CHECK(legacy != nullptr && old.restoreRackState(*legacy), "legacy restore");
     const float liveGain = valueOf(*old.getEffect(0), "gain");
+    const int liveScene = old.getActiveScene();
     old.selectScene(0);
     const float aGain = valueOf(*old.getEffect(0), "gain");
-    std::printf("Scenes: legacy B active -> scene %d gain %.1f, A gain %.1f\n", old.getActiveScene() + 1, liveGain, aGain);
-    CHECK(std::abs(liveGain - 70.0f) < 0.05f && std::abs(aGain - 70.0f) > 1.0f, "legacy snapshot -> scenes");
+    std::printf("Scenes: legacy B active -> scene %d gain %.1f, A gain %.1f\n", liveScene + 1, liveGain, aGain);
+    CHECK(liveScene == 1 && std::abs(liveGain - 50.0f) < 0.05f && std::abs(aGain - 12.0f) < 0.05f, "legacy snapshot -> scenes");
 }
 
 // v0.7: старые пресеты звучат как раньше - рендер по новой схеме = рендер по старой
@@ -1082,7 +1083,7 @@ static void testPresetMigration()
 
     AudioEngine engine;
     PresetManager presets(engine);
-    int checked = 0, withParallel = 0;
+    int checked = 0, withParallel = 0, randomised = 0;
     double worst = 0.0;
     juce::String worstName;
 
@@ -1109,6 +1110,20 @@ static void testPresetMigration()
 
             const auto before = renderLegacyRack(legacyScene, input, sr, block);
 
+            // Случайные эффекты (LFO Random у Pitch и т.п.) звучат по-разному при каждом рендере:
+            // такие пресеты сравнивать нельзя
+            const auto again = renderLegacyRack(legacyScene, input, sr, block);
+            double noise = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < before.getNumSamples(); ++i)
+                    noise = std::max(noise, (double) std::abs(before.getSample(ch, i) - again.getSample(ch, i)));
+
+            if (noise > 1.0e-6)
+            {
+                ++randomised;
+                continue;
+            }
+
             // Через движок: загрузка старого XML и сохранение в новом виде
             engine.restoreRackState(legacyScene);
             const auto after = renderRack(*engine.createRackState(), input, sr, block);
@@ -1124,8 +1139,8 @@ static void testPresetMigration()
         ++checked;
     }
 
-    std::printf("Preset migration: %d presets (%d with parallel pedals), max difference %.2e (%s)\n",
-                checked, withParallel, worst, worstName.toRawUTF8());
+    std::printf("Preset migration: %d presets (%d with parallel pedals, %d random scenes skipped), max difference %.2e (%s)\n",
+                checked, withParallel, randomised, worst, worstName.toRawUTF8());
     CHECK(checked >= 120 && withParallel > 0 && worst < 1.0e-4, "migrated presets sound different: %.2e in %s", worst, worstName.toRawUTF8());
 }
 
@@ -3785,7 +3800,7 @@ static void testEditHistory()
             presets.loadPreset(preset);
 
     history.reset();
-    auto* first = engine.getEffect(0);
+    auto* first = engine.getAllEffects().front();   // с параллелью педали стоят в ветке A
     const bool wasOn = first->isEffectEnabled();
     setParam(*first, EffectBase::enabledParameterId, wasOn ? 0.0f : 1.0f);
     history.poll();
