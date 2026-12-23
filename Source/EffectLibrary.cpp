@@ -302,6 +302,8 @@ public:
                 g.setFont(juce::FontOptions(11.0f));
                 g.drawFittedText(juce::String("Where: ") + info->placement, text, juce::Justification::centredLeft, 1, 0.85f);
             }
+
+            y += cardHeight;
         }
     }
 
@@ -498,7 +500,7 @@ void EffectLibrary::resized()
     targetLabel.setBounds(area.removeFromTop(30));
 
     // Снизу: советы и заготовки
-    tipsLabel.setBounds(area.removeFromBottom(78));
+    tipsLabel.setBounds(area.removeFromBottom(52));
     tipsTitle.setBounds(area.removeFromBottom(18));
     area.removeFromBottom(6);
 

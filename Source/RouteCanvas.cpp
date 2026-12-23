@@ -101,7 +101,7 @@ public:
     juce::Rectangle<float> getFootswitchArea() const
     {
         auto area = getLocalBounds().toFloat().reduced(3.0f);
-        return area.removeFromBottom(26.0f).withSizeKeepingCentre(20.0f, 20.0f);
+        return area.removeFromBottom(24.0f).withSizeKeepingCentre(19.0f, 19.0f);
     }
 
     void paint(juce::Graphics& g) override
@@ -478,10 +478,11 @@ void RouteCanvas::paint(juce::Graphics& g)
         // Подписи веток
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.setColour(GuitarTXLookAndFeel::mutedText);
-        g.drawText("A", juce::Rectangle<float>(splitX + 6.0f, rowCentre(Lane::pathA) - 18.0f, 20.0f, 14.0f), juce::Justification::centredLeft);
+        // Слева от вертикали сплита: там пусто, педали веток не перекрываются
+        g.drawText("A", juce::Rectangle<float>(splitX - 66.0f, rowCentre(Lane::pathA) - 7.0f, 60.0f, 14.0f), juce::Justification::centredRight);
         g.setColour(blend ? blendColour : GuitarTXLookAndFeel::mutedText);
-        g.drawText(blend ? "B  BLEND" : "B", juce::Rectangle<float>(splitX + 6.0f, rowCentre(Lane::pathB) + 4.0f, 80.0f, 14.0f),
-                   juce::Justification::centredLeft);
+        g.drawText(blend ? "B BLEND" : "B", juce::Rectangle<float>(splitX - 66.0f, rowCentre(Lane::pathB) - 7.0f, 60.0f, 14.0f),
+                   juce::Justification::centredRight);
     }
 
     // IN / OUT

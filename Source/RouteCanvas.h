@@ -82,7 +82,7 @@ public:
     // Цвет корпуса педали по группе (Drive - оранжевый, Time - синий...)
     static juce::Colour categoryColour(const juce::String& category);
 
-    static constexpr int pedalWidth = 78, pedalHeight = 96;
+    static constexpr int pedalWidth = 78, pedalHeight = 106;
 
 private:
     friend class PedalTile;

@@ -6,7 +6,7 @@ Noise Gate, Compressor, Wah, Overdrive, Distortion (amp models Modern / American
 power amp: Power / Sag / Resonance), Cabinet (IR or built-in models, two IRs with a mix, mic position / distance),
 Harmonizer (in key), Modulation (chorus / flanger / phaser / tremolo), EQ, Tone Match, Sub 808, Chaos,
 Pitch, Glitch (stutter / glitch / freeze), Delay, Reverb, drum machine, looper,
-Master compressor + limiter, Tuner, reorderable chain, parallel lane, presets.
+Master compressor + limiter, Tuner, visual route with split / merge anywhere, 4 scenes, effect library, presets.
 
 Run: GuitarTX.exe (no installer needed).
 VST3 plugin: copy the folder VST3\GuitarTX.vst3 to C:\Program Files\Common Files\VST3 and rescan plugins in your DAW.
@@ -16,7 +16,7 @@ Audio: settings button (sliders icon) -> Audio / MIDI device: pick your interfac
      Same menu: Interface scale 80-125 %. CPU load is shown at the bottom right.
 Tuner: TUNER button (Esc to close). Mutes the output while open (can be turned off).
 MIDI: MIDI button. Right-click a knob -> MIDI Learn (expression pedal), right-click a pedal title -> footswitch.
-     Switch mode Toggle (each press) or Hold (on while pressed, off when released): pedals, snapshot B,
+     Switch mode Toggle (each press) or Hold (on while pressed, off when released): pedals, scenes,
      tuner, record, drums, LISTEN. Double-click a row in the MIDI window to switch.
      Tap tempo for Glitch. Program Change N -> preset N+1. Enable MIDI inputs in Settings.
 Recorder: REC button - DI (dry) + Wet (processed) WAV files in Documents\GuitarTX\Recordings.
@@ -36,7 +36,12 @@ Looper: LOOP button. The big button says what it does: Record -> Play -> Overdub
      Load WAV (your file as a loop), Clear, Save WAV
      (Documents\GuitarTX\Recordings\Loops). With drums the loop snaps to bars; without drums the first loop
      sets the tempo and starts the drums. Footswitch: press - main, double press - stop, hold 2 s - clear.
-Snapshots A/B: two sets of knob values / On-Off per preset (right-click A or B to copy).
+Route: drag pedals, "+" on a wire adds a pedal, click a pedal for its knobs, right-click for menus.
+     Split / Merge (diamonds, draggable): paths A and B. Split: Y (both) or Crossover (lows to B, highs to A).
+     Merge: level / pan / mute per path. Path B: Serial or Blend (old parallel lane).
+Library: LIBRARY button - effect cards with "where to put it", search, drag onto a wire, route templates.
+Scenes: tabs Scene 1-4 - knob values / On-Off / path levels / Master per scene. Right-click a tab to copy or rename.
+     MIDI: Scene 1-4, Next scene. Old snapshots A/B open as scenes 1 and 2.
 Preset browser: Browse button - search, favourites, tags, folders, import / export (.gtxpreset).
 Presets: %APPDATA%\GuitarTX\Presets
 
