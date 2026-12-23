@@ -2,26 +2,19 @@
 
 namespace
 {
-    juce::AudioProcessor::BusesProperties splitBuses()
-    {
-        return juce::AudioProcessor::BusesProperties()
-            .withInput("Input",   juce::AudioChannelSet::stereo(), true)
-            .withOutput("Output", juce::AudioChannelSet::discreteChannels(4), true);
-    }
-
-    juce::AudioProcessor::BusesProperties mergeBuses()
-    {
-        return juce::AudioProcessor::BusesProperties()
-            .withInput("Input",   juce::AudioChannelSet::discreteChannels(4), true)
-            .withOutput("Output", juce::AudioChannelSet::stereo(), true);
-    }
-
     constexpr double smoothingSeconds = 0.03;
 }
 
 //==============================================================================
+juce::AudioProcessor::BusesProperties SplitProcessor::createBuses()
+{
+    return BusesProperties()
+        .withInput("Input",   juce::AudioChannelSet::stereo(), true)
+        .withOutput("Output", juce::AudioChannelSet::discreteChannels(4), true);
+}
+
 SplitProcessor::SplitProcessor()
-    : EffectBase(createLayout(), splitBuses())
+    : EffectBase(createLayout(), createBuses())
 {
     modeValue      = &getParameterValue("mode");
     frequencyValue = &getParameterValue("freq");
@@ -110,8 +103,15 @@ void SplitProcessor::processEffect(juce::AudioBuffer<float>& buffer)
 }
 
 //==============================================================================
+juce::AudioProcessor::BusesProperties MergeProcessor::createBuses()
+{
+    return BusesProperties()
+        .withInput("Input",   juce::AudioChannelSet::discreteChannels(4), true)
+        .withOutput("Output", juce::AudioChannelSet::stereo(), true);
+}
+
 MergeProcessor::MergeProcessor()
-    : EffectBase(createLayout(), mergeBuses())
+    : EffectBase(createLayout(), createBuses())
 {
     for (int path = 0; path < numPaths; ++path)
     {

@@ -826,7 +826,12 @@ std::unique_ptr<juce::XmlElement> AudioEngine::upgradeRackState(const juce::XmlE
         auto route = std::make_unique<juce::XmlElement>(routeTag);
         route->setAttribute(pathBAttr, "blend");
 
-        const int masterIndex = upgraded->getIndexOfChildElement(upgraded->getChildByName(masterTag));
+        int masterIndex = -1;
+
+        for (int i = 0; i < upgraded->getNumChildElements(); ++i)
+            if (upgraded->getChildElement(i)->hasTagName(masterTag))
+                masterIndex = i;
+
         upgraded->insertChildElement(route.release(), masterIndex);
     }
 

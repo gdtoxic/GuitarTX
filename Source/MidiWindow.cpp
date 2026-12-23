@@ -105,7 +105,7 @@ public:
         hint.setJustificationType(juce::Justification::topLeft);
         addAndMakeVisible(hint);
 
-        for (auto& [label, text] : std::array<std::pair<juce::Label*, const char*>, 4> {
+        for (auto& [label, text] : std::array<std::pair<juce::Label*, const char*>, 5> {
                  { { &groupPresets, "PRESETS" }, { &groupScenes, "SCENES" }, { &groupTools, "TOOLS" }, { &groupDrums, "DRUMS" }, { &groupLooper, "LOOPER" } } })
         {
             label->setText(text, juce::dontSendNotification);

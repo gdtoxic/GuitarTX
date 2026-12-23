@@ -33,6 +33,7 @@ protected:
 
 private:
     static Layout createLayout();
+    static BusesProperties createBuses();
 
     std::atomic<float>* modeValue = nullptr;
     std::atomic<float>* frequencyValue = nullptr;
@@ -74,6 +75,7 @@ protected:
 
 private:
     static Layout createLayout();
+    static BusesProperties createBuses();
 
     std::array<std::atomic<float>*, numPaths> levelValues {}, panValues {}, muteValues {};
     std::array<juce::SmoothedValue<float>, numPaths * 2> gains;   // [путь * 2 + канал]
