@@ -601,6 +601,7 @@ void AudioEngine::createDefaultRack()
     for (auto* processor : { static_cast<EffectBase*>(master), static_cast<EffectBase*>(splitter), static_cast<EffectBase*>(merger) })
     {
         resetToDefaults(*processor);
+        processor->clearScenes();
         processor->loadState(processor->saveState(), 0);
     }
 
@@ -624,6 +625,7 @@ void AudioEngine::setSplit(bool shouldSplit)
         for (auto* processor : { static_cast<EffectBase*>(splitter), static_cast<EffectBase*>(merger) })
         {
             resetToDefaults(*processor);
+            processor->clearScenes();
             processor->loadState(processor->saveState(), activeScene);
         }
 
@@ -876,6 +878,7 @@ bool AudioEngine::restoreRackState(const juce::XmlElement& sourceXml)
         else
         {
             resetToDefaults(processor);
+            processor.clearScenes();
             processor.loadState(processor.saveState(), scene);
         }
     };
@@ -940,6 +943,7 @@ AudioEngine::ApplyResult AudioEngine::applyRackState(const juce::XmlElement& sou
         if (state == nullptr)
         {
             resetToDefaults(effect);
+            effect.clearScenes();
             effect.loadState(effect.saveState(), scene);
             return;
         }

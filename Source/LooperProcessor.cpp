@@ -691,8 +691,8 @@ bool LooperProcessor::loadFromFile(const juce::File& file, juce::String& error)
 
     // Читаем не больше, чем влезет после пересчёта частоты
     const double ratio = reader->sampleRate / rate;
-    const auto sourceLength = (int) juce::jmin<juce::int64>(reader->lengthInSamples,
-                                                             (juce::int64) std::ceil(maxSeconds * reader->sampleRate));
+    const auto sourceLength = (int) std::min(reader->lengthInSamples,
+                                             (decltype(reader->lengthInSamples)) std::ceil(maxSeconds * reader->sampleRate));
 
     juce::AudioBuffer<float> source(2, sourceLength);
     source.clear();
