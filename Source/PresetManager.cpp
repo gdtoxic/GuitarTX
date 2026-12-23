@@ -1886,6 +1886,41 @@ namespace
         return current.isEquivalentTo(&legacy, false);
     }
 
+    // Каноничный эталон до v0.7 (дорожки main / parallel, <SNAPSHOT> = B) -> текущий вид:
+    // маршрут как в AudioEngine::upgradeRackState, снапшот B -> <SCENE index="1">
+    std::unique_ptr<juce::XmlElement> upgradeCanonicalBaseline(const juce::XmlElement& legacy)
+    {
+        auto upgraded = AudioEngine::upgradeRackState(legacy);
+
+        auto convert = [](juce::XmlElement* holder)
+        {
+            if (holder == nullptr)
+                return;
+
+            auto* params = holder->getFirstChildElement();
+
+            if (params == nullptr)
+                return;
+
+            if (auto* snapshot = params->getChildByName("SNAPSHOT"))
+            {
+                auto scene = std::make_unique<juce::XmlElement>("SCENE");
+                scene->setAttribute("index", 1);
+
+                for (int i = 0; i < snapshot->getNumAttributes(); ++i)
+                    scene->setAttribute(snapshot->getAttributeName(i), snapshot->getAttributeValue(i));
+
+                params->replaceChildElement(snapshot, scene.release());
+            }
+        };
+
+        for (auto* effect : upgraded->getChildWithTagNameIterator("Effect"))
+            convert(effect);
+
+        convert(upgraded->getChildByName("Master"));
+        return upgraded;
+    }
+
     // Снапшот B заводского пресета: значения A + отличия B, нормированные 0..1
     // (формат EffectBase::saveState). Диапазоны параметров берём у временного экземпляра эффекта
     std::unique_ptr<juce::XmlElement> createSnapshotXml(EffectBase& effect, const ParameterList& a, const ParameterList& b)
@@ -2112,7 +2147,8 @@ const PresetManager::UserInfo& PresetManager::getUserInfo(const juce::File& file
                     if (param->hasAttribute("value"))
                         e.params[param->getStringAttribute("id")] = (float) param->getDoubleAttribute("value");
 
-                info.hasSnapshots = info.hasSnapshots || params->getChildByName("SNAPSHOT") != nullptr;
+                info.hasSnapshots = info.hasSnapshots || params->getChildByName("SNAPSHOT") != nullptr
+                                                      || params->getChildByName("SCENE") != nullptr;
             }
 
             e.enabled = e.get(EffectBase::enabledParameterId, 1.0f) > 0.5f;
@@ -2784,6 +2820,21 @@ void PresetManager::restoreCurrent(const juce::String& name, bool isFactory,
 
         if (savedState == nullptr)
             savedState = engine.createRackState();
+    }
+    else if (baselineState != nullptr && baselineState->getStringAttribute("form") == "canonical"
+             && baselineState->getIntAttribute("version", 1) < 3)
+    {
+        // Эталон до v0.7: тот же звук, но другой вид (маршрут, сцены). Совпадает с текущим
+        // (без настроек Split / Merge, которых раньше не было) - пресет не изменён
+        auto current  = engine.createRackState(true);
+        auto upgraded = upgradeCanonicalBaseline(*baselineState);
+        juce::XmlElement comparable(*current);
+
+        if (auto* route = comparable.getChildByName("Route"))
+            route->deleteAllChildElements();
+
+        if (comparable.isEquivalentTo(upgraded.get(), false) || matchesLegacyBaseline(comparable, *upgraded))
+            baselineState = std::move(current);
     }
     else if (baselineState != nullptr && baselineState->getStringAttribute("form") == "canonical")
     {

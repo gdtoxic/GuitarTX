@@ -59,7 +59,7 @@ public:
         auto bounds = getLocalBounds().toFloat().reduced(1.0f);
 
         // Основная цепочка - красноватые педали, параллельная - синеватые
-        const auto onColour = owner.getLane() == AudioEngine::Lane::parallel
+        const auto onColour = owner.getLane() == AudioEngine::Lane::pathB
                                 ? juce::Colour::fromRGB(34, 44, 74)
                                 : juce::Colour::fromRGB(70, 34, 30);
 
@@ -290,6 +290,13 @@ void RackComponent::addEffect(const juce::String& typeId)
     // Новая педаль встаёт после выбранной, иначе в конец
     const int selectedIndex = engine.indexOf(selected, lane);
     const int insertIndex   = selectedIndex >= 0 ? selectedIndex + 1 : -1;
+
+    // Временно (до холста маршрута): ряд B включает деление в режиме Blend, как старая параллель
+    if (lane != AudioEngine::Lane::main && ! engine.isSplit())
+    {
+        engine.setSplit(true);
+        engine.setPathBMode(AudioEngine::PathBMode::blend);
+    }
 
     auto* effect = engine.insertEffect(typeId, insertIndex, lane);
 

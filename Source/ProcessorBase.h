@@ -19,6 +19,12 @@ public:
     {
     }
 
+    // Узлы с другим числом каналов (Split: 2 -> 4, Merge: 4 -> 2)
+    explicit ProcessorBase(const BusesProperties& buses)
+        : AudioProcessor(buses)
+    {
+    }
+
     void processBlock(juce::AudioBuffer<double>&, juce::MidiBuffer&) override {}
     void releaseResources() override {}
 

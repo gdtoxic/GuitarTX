@@ -70,7 +70,7 @@ private:
     AudioEngine& engine;
     const AudioEngine::Lane lane;
 
-    bool isParallel() const noexcept { return lane == AudioEngine::Lane::parallel; }
+    bool isParallel() const noexcept { return lane == AudioEngine::Lane::pathB; }
     juce::Rectangle<int> getTileArea() const;
 
     std::vector<std::unique_ptr<EffectTile>> tiles;

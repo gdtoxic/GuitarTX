@@ -54,7 +54,7 @@ public:
                                                            : MidiController::SwitchMode::momentary);
         };
         modeButton.setTooltip("Switch mode (also: double-click the row). Toggle: each press switches on / off. "
-                              "Hold: on while the switch is pressed, off when released (pedal, snapshot B, tuner, record, drums, LISTEN)");
+                              "Hold: on while the switch is pressed, off when released (pedal, scene 2, tuner, record, drums, LISTEN)");
         addAndMakeVisible(modeButton);
 
         clearButton.onClick = [this] { controller.clearMappings(); };
@@ -86,6 +86,11 @@ public:
         setupLearn(learnLooperUndo, MidiController::Kind::looperUndo);
         setupLearn(learnLooperClear, MidiController::Kind::looperClear);
         setupLearn(learnSampler, MidiController::Kind::sampler);
+        setupLearn(learnScene1, MidiController::Kind::scene1);
+        setupLearn(learnScene2, MidiController::Kind::scene2);
+        setupLearn(learnScene3, MidiController::Kind::scene3);
+        setupLearn(learnScene4, MidiController::Kind::scene4);
+        setupLearn(learnSceneNext, MidiController::Kind::sceneNext);
         learnLooper.setTooltip("Looper footswitch: press - rec / play / dub, double press - stop, hold 2 s - clear");
 
         cancelButton.onClick = [this] { controller.cancelLearn(); updateState(); };
@@ -101,7 +106,7 @@ public:
         addAndMakeVisible(hint);
 
         for (auto& [label, text] : std::array<std::pair<juce::Label*, const char*>, 4> {
-                 { { &groupPresets, "PRESETS" }, { &groupTools, "TOOLS" }, { &groupDrums, "DRUMS" }, { &groupLooper, "LOOPER" } } })
+                 { { &groupPresets, "PRESETS" }, { &groupScenes, "SCENES" }, { &groupTools, "TOOLS" }, { &groupDrums, "DRUMS" }, { &groupLooper, "LOOPER" } } })
         {
             label->setText(text, juce::dontSendNotification);
             label->setFont(juce::FontOptions(11.0f, juce::Font::bold));
@@ -109,7 +114,7 @@ public:
             addAndMakeVisible(*label);
         }
 
-        setSize(620, 640);
+        setSize(620, 680);
         updateState();
         startTimerHz(10);
     }
@@ -148,8 +153,8 @@ public:
         inputsLabel.setBounds(inputsRow);
         lastLabel.setBounds(inputs.removeFromTop(22));
 
-        // Learn: четыре группы по строке
-        learnCard = area.removeFromBottom(4 * 34 + 38);
+        // Learn: пять групп по строке
+        learnCard = area.removeFromBottom(5 * 34 + 38);
         area.removeFromBottom(10);
         auto learn = GuitarTXLookAndFeel::sectionContent(learnCard);
         cancelButton.setBounds(learnCard.withTrimmedRight(12).withTrimmedTop(6).removeFromTop(24).removeFromRight(110));
@@ -158,13 +163,14 @@ public:
         {
             auto row = learn.removeFromTop(34).reduced(0, 3);
             label.setBounds(row.removeFromLeft(78));
-            const int w = row.getWidth() / 4;
+            const int w = row.getWidth() / juce::jmax(4, (int) buttons.size());
 
             for (auto* button : buttons)
                 button->setBounds(row.removeFromLeft(w).reduced(2, 0));
         };
 
         groupRow(groupPresets, { &learnNext, &learnPrevious, &learnSnapshot });
+        groupRow(groupScenes,  { &learnScene1, &learnScene2, &learnScene3, &learnScene4, &learnSceneNext });
         groupRow(groupTools,   { &learnTuner, &learnRecord, &learnTap, &learnSampler });
         groupRow(groupDrums,   { &learnDrums, &learnListen });
         groupRow(groupLooper,  { &learnLooper, &learnLooperStop, &learnLooperUndo, &learnLooperClear });
@@ -263,7 +269,7 @@ private:
     std::function<void()> openAudioSettings;
 
     juce::Label inputsLabel, lastLabel, hint;
-    juce::Label groupPresets, groupTools, groupDrums, groupLooper;
+    juce::Label groupPresets, groupScenes, groupTools, groupDrums, groupLooper;
     juce::Rectangle<int> inputsCard, mappingsCard, learnCard;
     juce::TextButton settingsButton { "Audio / MIDI Settings" };
     juce::TextButton inputsButton { juce::String::fromUTF8("Inputs \xe2\x96\xbe") };
@@ -296,9 +302,11 @@ private:
     juce::TextButton removeButton { "Remove" }, modeButton { "Mode: Toggle" }, clearButton { "Clear all" };
     juce::TextButton learnNext { "Next preset" }, learnPrevious { "Prev preset" },
                      learnTuner { "Tuner" }, learnRecord { "Record" },
-                     learnSnapshot { "Snapshot A/B" }, learnTap { "Tap tempo" }, learnDrums { "Play / stop" },
+                     learnSnapshot { "Scene 1 / 2" }, learnTap { "Tap tempo" }, learnDrums { "Play / stop" },
                      learnListen { "LISTEN" }, learnLooper { "Rec / play / dub" }, learnLooperStop { "Stop" },
-                     learnLooperUndo { "Undo" }, learnLooperClear { "Clear" }, learnSampler { "Sampler" }, cancelButton { "Cancel learn" };
+                     learnLooperUndo { "Undo" }, learnLooperClear { "Clear" }, learnSampler { "Sampler" }, cancelButton { "Cancel learn" },
+                     learnScene1 { "Scene 1" }, learnScene2 { "Scene 2" }, learnScene3 { "Scene 3" },
+                     learnScene4 { "Scene 4" }, learnSceneNext { "Next scene" };
 };
 
 //==============================================================================

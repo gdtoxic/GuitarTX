@@ -145,7 +145,7 @@ MainComponent::MainComponent(bool asPlugin)
     setupSampler();
     setupDrums();
     setupLooper();
-    setupSnapshots();
+    setupScenes();
     setupHistory();
     setupHeader();
 
@@ -360,7 +360,7 @@ void MainComponent::showPanelFor(EffectBase* effect)
 
     updateMasterButton();
     updateRecordButton();
-    updateSnapshotButtons();
+    updateSceneButtons();
     resized();
 }
 
@@ -447,8 +447,18 @@ void MainComponent::setupMidi()
     midi.onToggleRecord  = [this] { toggleRecording(); };
     midi.onToggleSnapshot = [this]
     {
-        selectSnapshot(1 - audioEngine.getActiveSnapshot());
-        showTransientStatus(juce::String("MIDI: snapshot ") + (audioEngine.getActiveSnapshot() == 0 ? "A" : "B"), 2.0);
+        selectScene(audioEngine.getActiveScene() == 0 ? 1 : 0);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(audioEngine.getActiveScene()), 2.0);
+    };
+    midi.onSelectScene = [this](int scene)
+    {
+        selectScene(scene);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(scene), 2.0);
+    };
+    midi.onNextScene = [this]
+    {
+        selectScene((audioEngine.getActiveScene() + 1) % AudioEngine::numScenes);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(audioEngine.getActiveScene()), 2.0);
     };
     midi.onToggleDrums = [this] { toggleDrums(); };
     midi.onListen      = [this] { drumAssistant.toggleListen(); };
@@ -463,8 +473,8 @@ void MainComponent::setupMidi()
         switch (kind)
         {
             case K::snapshot:
-                selectSnapshot(down ? 1 : 0);
-                showTransientStatus(juce::String("MIDI: snapshot ") + (down ? "B (hold)" : "A"), 2.0);
+                selectScene(down ? 1 : 0);
+                showTransientStatus("MIDI: " + audioEngine.getSceneName(down ? 1 : 0) + (down ? " (hold)" : ""), 2.0);
                 break;
 
             case K::tuner:
@@ -535,6 +545,11 @@ void MainComponent::setupMidi()
             case MidiController::Kind::listen:
             case MidiController::Kind::looper:
             case MidiController::Kind::sampler:
+            case MidiController::Kind::sceneNext:
+            case MidiController::Kind::scene1:
+            case MidiController::Kind::scene2:
+            case MidiController::Kind::scene3:
+            case MidiController::Kind::scene4:
                 break;
         }
     };
@@ -842,9 +857,10 @@ void MainComponent::setupHeader()
     stage.onDrumsToggle = [this] { toggleDrums(); };
     stage.onDrumsOpen   = [this] { toggleWindow(drumWindow.get(), [this] { showDrumWindow(); }); };
 
-    // A / B - один переключатель из двух половин
-    snapshotButtons[0].setConnectedEdges(juce::Button::ConnectedOnRight);
-    snapshotButtons[1].setConnectedEdges(juce::Button::ConnectedOnLeft);
+    // Сцены 1-4 - один переключатель из четырёх частей
+    for (int i = 0; i < AudioEngine::numScenes; ++i)
+        sceneButtons[(size_t) i].setConnectedEdges((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                                                   | (i < AudioEngine::numScenes - 1 ? juce::Button::ConnectedOnRight : 0));
 
     updateRecordButton();
     updateDrumButtons();
@@ -1078,71 +1094,103 @@ void MainComponent::updateRecordButton()
 }
 
 //==============================================================================
-// Snapshots A/B
-void MainComponent::setupSnapshots()
+// Сцены (вкладки пресета)
+void MainComponent::setupScenes()
 {
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < AudioEngine::numScenes; ++i)
     {
-        auto& button = snapshotButtons[(size_t) i];
-        button.setButtonText(i == 0 ? "A" : "B");
+        auto& button = sceneButtons[(size_t) i];
+        button.setButtonText(juce::String(i + 1));
         button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f3a3c));
         button.setColour(juce::TextButton::textColourOnId, GuitarTXLookAndFeel::background);
-        button.setTooltip("Snapshot " + button.getButtonText()
-                          + ": another set of knob values and On/Off for the same chain. Right-click: copy");
         button.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent);
-        button.onClick      = [this, i] { selectSnapshot(i); };
-        button.onRightClick = [this, i] { showSnapshotMenu(i); };
+        button.onClick      = [this, i] { selectScene(i); };
+        button.onRightClick = [this, i] { showSceneMenu(i); };
         addAndMakeVisible(button);
     }
 
-    updateSnapshotButtons();
+    updateSceneButtons();
 }
 
-void MainComponent::selectSnapshot(int index)
+void MainComponent::selectScene(int index)
 {
-    audioEngine.selectSnapshot(index);
-    updateSnapshotButtons();
+    audioEngine.selectScene(index);
+    updateSceneButtons();
 }
 
-void MainComponent::showSnapshotMenu(int index)
+void MainComponent::showSceneMenu(int index)
 {
-    const int active = audioEngine.getActiveSnapshot();
-    const auto activeName = juce::String(active == 0 ? "A" : "B");
-    const auto otherName  = juce::String(active == 0 ? "B" : "A");
+    const int active = audioEngine.getActiveScene();
+
+    juce::PopupMenu copyMenu;
+
+    for (int i = 0; i < AudioEngine::numScenes; ++i)
+        if (i != active)
+            copyMenu.addItem(10 + i, audioEngine.getSceneName(i));
 
     juce::PopupMenu menu;
-    menu.addSectionHeader("Snapshots");
-    menu.addItem(1, "Copy " + activeName + " to " + otherName);
+    menu.addSectionHeader(audioEngine.getSceneName(index));
 
     if (index != active)
-        menu.addItem(2, "Switch to " + otherName);
+        menu.addItem(1, "Switch to " + audioEngine.getSceneName(index));
+
+    menu.addSubMenu("Copy " + audioEngine.getSceneName(active) + " to", copyMenu);
+    menu.addItem(2, "Rename " + audioEngine.getSceneName(index) + "...");
 
     juce::Component::SafePointer<MainComponent> safeThis(this);
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&snapshotButtons[(size_t) index]),
-                       [safeThis, activeName, otherName](int result)
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sceneButtons[(size_t) index]),
+                       [safeThis, index](int result)
                        {
-                           if (safeThis == nullptr)
+                           if (safeThis == nullptr || result == 0)
                                return;
+
+                           auto& engine = safeThis->audioEngine;
 
                            if (result == 1)
                            {
-                               safeThis->audioEngine.copySnapshotToOther();
-                               safeThis->showTransientStatus("Snapshot " + activeName + " copied to " + otherName, 3.0);
+                               safeThis->selectScene(index);
                            }
                            else if (result == 2)
                            {
-                               safeThis->selectSnapshot(1 - safeThis->audioEngine.getActiveSnapshot());
+                               auto dialog = std::make_shared<juce::AlertWindow>("Rename scene", "Scene name:",
+                                                                                 juce::MessageBoxIconType::NoIcon);
+                               dialog->addTextEditor("name", engine.getSceneName(index));
+                               dialog->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                               dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                               dialog->enterModalState(true, juce::ModalCallbackFunction::create([safeThis, dialog, index](int ok)
+                               {
+                                   if (safeThis == nullptr || ok != 1)
+                                       return;
+
+                                   const auto name = dialog->getTextEditorContents("name").trim();
+                                   safeThis->audioEngine.setSceneName(index, name == "Scene " + juce::String(index + 1) ? juce::String() : name);
+                                   safeThis->updateSceneButtons();
+                               }));
+                           }
+                           else if (result >= 10)
+                           {
+                               const int target = result - 10;
+                               engine.copySceneTo(target);
+                               safeThis->updateSceneButtons();
+                               safeThis->showTransientStatus(engine.getSceneName(engine.getActiveScene()) + " copied to "
+                                                             + engine.getSceneName(target), 3.0);
                            }
                        });
 }
 
-void MainComponent::updateSnapshotButtons()
+void MainComponent::updateSceneButtons()
 {
-    const int active = audioEngine.getActiveSnapshot();
+    const int active = audioEngine.getActiveScene();
 
-    for (int i = 0; i < 2; ++i)
-        snapshotButtons[(size_t) i].setToggleState(i == active, juce::dontSendNotification);
+    for (int i = 0; i < AudioEngine::numScenes; ++i)
+    {
+        auto& button = sceneButtons[(size_t) i];
+        button.setToggleState(i == active, juce::dontSendNotification);
+        button.setTooltip(audioEngine.getSceneName(i)
+                          + (audioEngine.sceneHasValues(i) ? juce::String() : juce::String(" (empty: becomes a copy when you switch)"))
+                          + ". Scenes switch knob values and On/Off of the same chain instantly. Right-click: copy, rename");
+    }
 }
 
 //==============================================================================
@@ -1266,8 +1314,8 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
     }
     else if (auto* parallelEffect = parallelRack.getSelectedEffect())
     {
-        lane  = AudioEngine::Lane::parallel;
-        index = audioEngine.indexOf(parallelEffect, AudioEngine::Lane::parallel);
+        lane  = AudioEngine::Lane::pathB;
+        index = audioEngine.indexOf(parallelEffect, AudioEngine::Lane::pathB);
     }
 
     const bool masterShown = panel != nullptr && index < 0;
@@ -1325,7 +1373,7 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
         parallelRack.repaint();
     }
 
-    updateSnapshotButtons();
+    updateSceneButtons();
     presetBar.updateDisplay();
     updateHistoryButtons();
     saveStateIfChanged();
@@ -1701,7 +1749,7 @@ void MainComponent::restorePluginState(const juce::XmlElement& xml)
     syncGainKnobs();
     history.reset();
     updateHistoryButtons();
-    updateSnapshotButtons();
+    updateSceneButtons();
     updateDrumButtons();
     updateMasterButton();
 
@@ -2007,8 +2055,8 @@ void MainComponent::resized()
     tools.removeFromRight(6);
     tunerButton.setBounds(tools.removeFromRight(92).withSizeKeepingCentre(92, 38));
 
-    // Пресет | Undo, Redo, Compare | A/B
-    constexpr int abWidth = 2 * 36, abGap = 10;
+    // Пресет | Undo, Redo, Compare | сцены 1-4
+    constexpr int abWidth = AudioEngine::numScenes * 28, abGap = 10;
     constexpr int historyButton = 32, historyGap = 8, historyWidth = 3 * historyButton + 2 * 2;
     auto centre = header.withSizeKeepingCentre(PresetBar::preferredWidth + historyGap + historyWidth + abGap + abWidth, 42);
     presetBar.setBounds(centre.removeFromLeft(PresetBar::preferredWidth));
@@ -2023,8 +2071,8 @@ void MainComponent::resized()
     }
 
     centre.removeFromLeft(abGap);
-    snapshotButtons[0].setBounds(centre.removeFromLeft(36));
-    snapshotButtons[1].setBounds(centre.removeFromLeft(36));
+    for (auto& button : sceneButtons)
+        button.setBounds(centre.removeFromLeft(28));
 
     area.removeFromTop(10);
 

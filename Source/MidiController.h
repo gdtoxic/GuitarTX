@@ -12,7 +12,7 @@
 //  - CC -> вкл/выкл педали (футсвитч): Toggle - каждое нажатие переключает,
 //    Hold - педаль включена, пока значение >= 64 (Note On): с кнопкой без фиксации
 //    (momentary) это "держу - работает" (Stutter, Freeze), с фиксирующей - обычный вкл/выкл.
-//  - CC -> действие: следующий / предыдущий пресет, тюнер, запись, снапшот A/B,
+//  - CC -> действие: следующий / предыдущий пресет, тюнер, запись, сцены (1 <-> 2, 1..4, следующая),
 //    Tap tempo (общий темп + BPM всех Glitch без Sync), драм-машина Play / Stop и LISTEN,
 //    сэмплер на входе вкл / выкл.
 //  - Program Change N -> пресет N по общему списку (factory, затем user).
@@ -24,7 +24,11 @@ class MidiController : private juce::MidiInputCallback,
 {
 public:
     enum class Kind { parameter, footswitch, nextPreset, previousPreset, tuner, record, snapshot, tapTempo, drums, listen,
-                      looper, looperStop, looperUndo, looperClear, sampler };
+                      looper, looperStop, looperUndo, looperClear, sampler,
+                      sceneNext, scene1, scene2, scene3, scene4 };
+
+    // Kind::scene1..scene4 -> 0..3, иначе -1
+    static int sceneIndex(Kind kind) noexcept;
     // Toggle - каждое нажатие переключает; Hold - включено, пока кнопка нажата (отпустил - выкл).
     // Имена в XML сохранены для совместимости: momentary = Toggle, latching = Hold
     enum class SwitchMode { momentary, latching };
@@ -104,7 +108,9 @@ public:
     std::function<void(int direction)>   onPresetStep;      // +1 / -1
     std::function<void()>                onToggleTuner;
     std::function<void()>                onToggleRecord;
-    std::function<void()>                onToggleSnapshot;
+    std::function<void()>                onToggleSnapshot;  // Kind::snapshot: сцена 1 <-> 2
+    std::function<void(int scene)>       onSelectScene;     // 0..3
+    std::function<void()>                onNextScene;
     std::function<void(double bpm)>      onTapTempo;        // применённый темп
     std::function<void()>                onToggleDrums;
     std::function<void()>                onListen;          // LISTEN драм-машины

@@ -19,10 +19,41 @@ namespace
     const juce::Identifier laneAttr    { "lane" };
     const juce::Identifier masterTag   { "Master" };
     const juce::Identifier versionAttr { "version" };
-    const juce::Identifier snapshotAttr { "snapshot" };
+    const juce::Identifier snapshotAttr { "snapshot" };   // A/B до v0.7
+    const juce::Identifier sceneAttr    { "scene" };
     const juce::Identifier formAttr     { "form" };
+    const juce::Identifier routeTag     { "Route" };
+    const juce::Identifier splitTag     { "Split" };
+    const juce::Identifier mergeTag     { "Merge" };
+    const juce::Identifier pathBAttr    { "pathB" };
+    const juce::Identifier scenesTag    { "Scenes" };
+    const juce::Identifier sceneTag     { "Scene" };
+    const juce::Identifier indexAttr    { "index" };
+    const juce::Identifier nameAttr     { "name" };
 
-    constexpr int rackStateVersion = 2;
+    // 3 - маршрут Split / Merge и 4 сцены (v0.7)
+    constexpr int rackStateVersion = 3;
+
+    const char* laneName(AudioEngine::Lane lane)
+    {
+        switch (lane)
+        {
+            case AudioEngine::Lane::main:  return "main";
+            case AudioEngine::Lane::pathA: return "a";
+            case AudioEngine::Lane::pathB: return "b";
+            case AudioEngine::Lane::post:  return "post";
+        }
+
+        return "main";
+    }
+
+    AudioEngine::Lane laneFromName(const juce::String& name)
+    {
+        if (name == "a")    return AudioEngine::Lane::pathA;
+        if (name == "b")    return AudioEngine::Lane::pathB;
+        if (name == "post") return AudioEngine::Lane::post;
+        return AudioEngine::Lane::main;
+    }
 }
 
 //==============================================================================
@@ -175,7 +206,9 @@ AudioEngine::~AudioEngine()
 void AudioEngine::createGraph()
 {
     graph.clear(UpdateKind::none);
-    rack.clear();
+
+    for (auto& lane : lanes)
+        lane.clear();
 
     graph.setPlayConfigDetails(2, 2, 48000.0, 512);
 
@@ -207,6 +240,8 @@ void AudioEngine::createGraph()
     recorder.setClockSource(listener);
     outputGain = addFixedNode(std::make_unique<GainProcessor>(),          outputGainNode);
     fade     = addFixedNode(std::make_unique<FadeProcessor>(),            fadeNode);
+    splitter = addFixedNode(std::make_unique<SplitProcessor>(),           splitNode);
+    merger   = addFixedNode(std::make_unique<MergeProcessor>(),           mergeNode);
     meterOut = addFixedNode(std::make_unique<MeterProcessor>("MeterOut"), meterOutNode);
 
     rebuildConnections();
@@ -218,50 +253,73 @@ void AudioEngine::rebuildConnections()
     for (auto& connection : graph.getConnections())
         graph.removeConnection(connection, UpdateKind::none);
 
-    std::vector<Node::Ptr> chain;
-    chain.reserve(rack.size() + 16);
-
-    chain.push_back(samplerNode);       // сэмплер: вместо гитары звучит сэмпл на высоте сыгранной ноты
-    chain.push_back(recorderInNode);
-    chain.push_back(listenNode);
-    chain.push_back(meterInNode);
-    chain.push_back(tunerNode);
-    chain.push_back(gainNode);
-    chain.insert(chain.end(), rack.begin(), rack.end());
-    chain.push_back(masterNode);
-    chain.push_back(fadeNode);         // глушит только гитару: луп и барабаны не прерываются при смене пресета
-    chain.push_back(stemGuitarNode);   // стемы рекордера: гитара / + луп / + барабаны
-    chain.push_back(looperNode);
-    chain.push_back(stemLoopNode);
-    chain.push_back(drumsNode);
-    chain.push_back(stemDrumsNode);
-    chain.push_back(outputGainNode);
-    chain.push_back(meterOutNode);
-    chain.push_back(recorderOutNode);
-
-    auto connectStereo = [this](juce::AudioProcessorGraph::NodeID from,
-                                juce::AudioProcessorGraph::NodeID to)
+    auto connectStereo = [this](juce::AudioProcessorGraph::NodeID from, int fromChannel,
+                                juce::AudioProcessorGraph::NodeID to, int toChannel)
     {
-        graph.addConnection({ { from, 0 }, { to, 0 } }, UpdateKind::none);
-        graph.addConnection({ { from, 1 }, { to, 1 } }, UpdateKind::none);
+        graph.addConnection({ { from, fromChannel },     { to, toChannel } },     UpdateKind::none);
+        graph.addConnection({ { from, fromChannel + 1 }, { to, toChannel + 1 } }, UpdateKind::none);
     };
 
-    // Моно-гитара (вход 0) -> оба канала первого узла
-    const auto firstId = chain.front()->nodeID;
-    graph.addConnection({ { audioInputNode->nodeID, 0 }, { firstId, 0 } }, UpdateKind::none);
-    graph.addConnection({ { audioInputNode->nodeID, 0 }, { firstId, 1 } }, UpdateKind::none);
-
-    for (size_t i = 0; i + 1 < chain.size(); ++i)
-        connectStereo(chain[i]->nodeID, chain[i + 1]->nodeID);
-
-    connectStereo(chain.back()->nodeID, audioOutputNode->nodeID);
-
-    // Параллельная ветка: чистый сигнал после входного gain -> эффект -> сумма с основной в Master
-    for (auto& node : parallelRack)
+    // Цепочка узлов друг за другом: first -> nodes... ; возвращает последний узел (и его каналы)
+    auto chainFrom = [&](juce::AudioProcessorGraph::NodeID from, int fromChannel, const std::vector<Node::Ptr>& nodes)
     {
-        connectStereo(gainNode->nodeID, node->nodeID);
-        connectStereo(node->nodeID, masterNode->nodeID);
+        for (auto& node : nodes)
+        {
+            connectStereo(from, fromChannel, node->nodeID, 0);
+            from = node->nodeID;
+            fromChannel = 0;
+        }
+
+        return std::pair<juce::AudioProcessorGraph::NodeID, int> { from, fromChannel };
+    };
+
+    std::vector<Node::Ptr> head { samplerNode,      // сэмплер: вместо гитары звучит сэмпл на высоте сыгранной ноты
+                                  recorderInNode, listenNode, meterInNode, tunerNode, gainNode };
+
+    std::vector<Node::Ptr> tail { fadeNode,         // глушит только гитару: луп и барабаны не прерываются при смене пресета
+                                  stemGuitarNode,   // стемы рекордера: гитара / + луп / + барабаны
+                                  looperNode, stemLoopNode, drumsNode, stemDrumsNode,
+                                  outputGainNode, meterOutNode, recorderOutNode };
+
+    // Моно-гитара (вход 0) -> оба канала первого узла
+    graph.addConnection({ { audioInputNode->nodeID, 0 }, { head.front()->nodeID, 0 } }, UpdateKind::none);
+    graph.addConnection({ { audioInputNode->nodeID, 0 }, { head.front()->nodeID, 1 } }, UpdateKind::none);
+
+    const std::vector<Node::Ptr> afterInput(head.begin() + 1, head.end());
+    auto end = chainFrom(head.front()->nodeID, 0, afterInput);
+    end = chainFrom(end.first, end.second, nodesFor(Lane::main));
+
+    if (split)
+    {
+        connectStereo(end.first, end.second, splitNode->nodeID, 0);
+
+        // Ветка A: каналы 0-1 Split -> педали -> входы 0-1 Merge (пустая - прямой провод)
+        const auto endA = chainFrom(splitNode->nodeID, 0, nodesFor(Lane::pathA));
+        connectStereo(endA.first, endA.second, mergeNode->nodeID, 0);
+
+        // Ветка B: каналы 2-3 Split -> ... -> входы 2-3 Merge
+        if (pathBMode == PathBMode::blend)
+        {
+            // Каждая педаль - отдельно от Split, выходы складываются (пустая ветка молчит)
+            for (auto& node : nodesFor(Lane::pathB))
+            {
+                connectStereo(splitNode->nodeID, 2, node->nodeID, 0);
+                connectStereo(node->nodeID, 0, mergeNode->nodeID, 2);
+            }
+        }
+        else
+        {
+            const auto endB = chainFrom(splitNode->nodeID, 2, nodesFor(Lane::pathB));
+            connectStereo(endB.first, endB.second, mergeNode->nodeID, 2);
+        }
+
+        end = chainFrom(mergeNode->nodeID, 0, nodesFor(Lane::post));
     }
+
+    connectStereo(end.first, end.second, masterNode->nodeID, 0);
+
+    end = chainFrom(masterNode->nodeID, 0, tail);
+    connectStereo(end.first, end.second, audioOutputNode->nodeID, 0);
 
     // Одна синхронная пересборка вместо пересборки на каждое соединение
     graph.rebuild();
@@ -350,14 +408,66 @@ int AudioEngine::indexOf(const EffectBase* effect, Lane lane) const noexcept
     return -1;
 }
 
+bool AudioEngine::locate(const EffectBase* effect, Lane& lane, int& index) const noexcept
+{
+    for (auto candidate : allLanes)
+    {
+        if (const int i = indexOf(effect, candidate); i >= 0)
+        {
+            lane  = candidate;
+            index = i;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::vector<EffectBase*> AudioEngine::getAllEffects() const
+{
+    std::vector<EffectBase*> effects;
+
+    for (auto lane : allLanes)
+        for (auto& node : nodesFor(lane))
+            effects.push_back(static_cast<EffectBase*>(node->getProcessor()));
+
+    return effects;
+}
+
+std::vector<EffectBase*> AudioEngine::getSceneParticipants() const
+{
+    auto effects = getAllEffects();
+    effects.push_back(splitter);
+    effects.push_back(merger);
+    effects.push_back(master);
+    return effects;
+}
+
+bool AudioEngine::canPlace(const juce::String& typeId, Lane lane) const
+{
+    if (lane != Lane::main && ! split)
+        return false;
+
+    // Sub 808 и подобные дают только свой звук: в последовательной цепочке они заглушили бы гитару
+    if (EffectRegistry::isParallelOnly(typeId))
+        return lane == Lane::pathA || lane == Lane::pathB;
+
+    return true;
+}
+
+void AudioEngine::updateBlendFlags()
+{
+    for (auto lane : allLanes)
+        for (auto& node : nodesFor(lane))
+            static_cast<EffectBase*>(node->getProcessor())
+                ->setParallelBranch(lane == Lane::pathB && pathBMode == PathBMode::blend);
+}
+
 EffectBase* AudioEngine::insertEffect(const juce::String& typeId, int index, Lane lane)
 {
     auto& nodes = nodesFor(lane);
 
-    if ((int) nodes.size() >= maxEffects)
-        return nullptr;
-
-    if (lane == Lane::main && EffectRegistry::isParallelOnly(typeId))
+    if ((int) nodes.size() >= maxEffects || ! canPlace(typeId, lane))
         return nullptr;
 
     auto effect = EffectRegistry::create(typeId);
@@ -368,7 +478,10 @@ EffectBase* AudioEngine::insertEffect(const juce::String& typeId, int index, Lan
         return nullptr;
     }
 
-    effect->setParallelBranch(lane == Lane::parallel);
+    effect->setParallelBranch(lane == Lane::pathB && pathBMode == PathBMode::blend);
+
+    // Новая педаль в пресете со сценами: во всех сценах одинаковая (копия текущих значений)
+    effect->loadState(effect->saveState(), activeScene);
 
     auto* raw  = effect.get();
     auto  node = graph.addNode(std::move(effect), std::nullopt, UpdateKind::none);
@@ -425,35 +538,183 @@ void AudioEngine::moveEffect(int fromIndex, int toIndex, Lane lane)
     requestTopologyUpdate();
 }
 
+bool AudioEngine::moveEffectToLane(Lane from, int fromIndex, Lane to, int toIndex)
+{
+    if (from == to)
+    {
+        moveEffect(fromIndex, toIndex < 0 ? getNumEffects(from) - 1 : toIndex, from);
+        return true;
+    }
+
+    auto& source = nodesFor(from);
+    auto& target = nodesFor(to);
+
+    if (! juce::isPositiveAndBelow(fromIndex, (int) source.size()) || (int) target.size() >= maxEffects)
+        return false;
+
+    auto node = source[(size_t) fromIndex];
+
+    if (! canPlace(static_cast<EffectBase*>(node->getProcessor())->getTypeId(), to))
+        return false;
+
+    source.erase(source.begin() + fromIndex);
+
+    if (toIndex < 0 || toIndex > (int) target.size())
+        toIndex = (int) target.size();
+
+    target.insert(target.begin() + toIndex, node);
+    updateBlendFlags();
+    requestTopologyUpdate();
+    return true;
+}
+
 void AudioEngine::clearEffects()
 {
-    if (rack.empty() && parallelRack.empty())
-        return;
+    bool any = false;
 
-    for (auto* nodes : { &rack, &parallelRack })
+    for (auto& nodes : lanes)
     {
-        for (auto& node : *nodes)
+        for (auto& node : nodes)
         {
             graph.removeNode(node->nodeID, UpdateKind::none);
             retiredNodes.push_back(node);
+            any = true;
         }
 
-        nodes->clear();
+        nodes.clear();
     }
 
-    requestTopologyUpdate();
+    if (any)
+        requestTopologyUpdate();
 }
 
 void AudioEngine::createDefaultRack()
 {
     clearEffects();
 
-    activeSnapshot = 0;
-    master->clearOtherSnapshot();
+    activeScene = 0;
+    sceneNames.fill({});
+
+    split = false;
+    pathBMode = PathBMode::serial;
+
+    for (auto* processor : { static_cast<EffectBase*>(master), static_cast<EffectBase*>(splitter), static_cast<EffectBase*>(merger) })
+    {
+        resetToDefaults(*processor);
+        processor->loadState(processor->saveState(), 0);
+    }
 
     insertEffect(NoiseGateProcessor::typeId);
     insertEffect(DistortionProcessor::typeId);
     insertEffect(CabinetProcessor::typeId);
+
+    requestTopologyUpdate();
+}
+
+//==============================================================================
+// Деление сигнала
+void AudioEngine::setSplit(bool shouldSplit)
+{
+    if (shouldSplit == split)
+        return;
+
+    if (shouldSplit)
+    {
+        // Чистое деление: Y, ветки по 0 dB во всех сценах
+        for (auto* processor : { static_cast<EffectBase*>(splitter), static_cast<EffectBase*>(merger) })
+        {
+            resetToDefaults(*processor);
+            processor->loadState(processor->saveState(), activeScene);
+        }
+
+        split = true;
+    }
+    else
+    {
+        auto& main = nodesFor(Lane::main);
+
+        for (auto lane : { Lane::pathA, Lane::pathB, Lane::post })
+        {
+            for (auto& node : nodesFor(lane))
+            {
+                const auto typeId = static_cast<EffectBase*>(node->getProcessor())->getTypeId();
+
+                // Без ветки педаль только со своим звуком заглушила бы гитару
+                if (EffectRegistry::isParallelOnly(typeId) || (int) main.size() >= maxEffects)
+                {
+                    graph.removeNode(node->nodeID, UpdateKind::none);
+                    retiredNodes.push_back(node);
+                }
+                else
+                {
+                    main.push_back(node);
+                }
+            }
+
+            nodesFor(lane).clear();
+        }
+
+        split = false;
+        pathBMode = PathBMode::serial;
+    }
+
+    updateBlendFlags();
+    requestTopologyUpdate();
+}
+
+// Граница двух соседних рядов: first + second = одна последовательность, первые index - в first
+bool AudioEngine::moveBoundary(Lane first, Lane second, int index)
+{
+    if (! split)
+        return false;
+
+    auto& a = nodesFor(first);
+    auto& b = nodesFor(second);
+
+    std::vector<Node::Ptr> combined(a);
+    combined.insert(combined.end(), b.begin(), b.end());
+
+    index = juce::jlimit(0, (int) combined.size(), index);
+
+    if (index == (int) a.size())
+        return true;
+
+    // Педали только со своим звуком не могут уйти из ветки
+    for (int i = 0; i < (int) combined.size(); ++i)
+    {
+        const auto lane = i < index ? first : second;
+        const auto typeId = static_cast<EffectBase*>(combined[(size_t) i]->getProcessor())->getTypeId();
+
+        if (! canPlace(typeId, lane) || (i < index ? index : (int) combined.size() - index) > maxEffects)
+            return false;
+    }
+
+    a.assign(combined.begin(), combined.begin() + index);
+    b.assign(combined.begin() + index, combined.end());
+
+    updateBlendFlags();
+    requestTopologyUpdate();
+    return true;
+}
+
+bool AudioEngine::setSplitPosition(int splitIndex)
+{
+    return moveBoundary(Lane::main, Lane::pathA, splitIndex);
+}
+
+bool AudioEngine::setMergePosition(int pathALength)
+{
+    return moveBoundary(Lane::pathA, Lane::post, pathALength);
+}
+
+void AudioEngine::setPathBMode(PathBMode mode)
+{
+    if (mode == pathBMode || ! split)
+        return;
+
+    pathBMode = mode;
+    updateBlendFlags();
+    requestTopologyUpdate();
 }
 
 //==============================================================================
@@ -469,17 +730,14 @@ std::unique_ptr<juce::XmlElement> AudioEngine::createRackState(bool canonical) c
 
     xml->setAttribute(versionAttr, rackStateVersion);
 
-    const auto form = ! canonical         ? EffectBase::StateForm::normal
-                    : activeSnapshot == 1 ? EffectBase::StateForm::canonicalSwapped
-                                          : EffectBase::StateForm::canonical;
-
-    if (activeSnapshot == 1 && ! canonical)
-        xml->setAttribute(snapshotAttr, "B");
+    const auto form = canonical ? EffectBase::StateForm::canonical : EffectBase::StateForm::normal;
 
     if (canonical)
         xml->setAttribute(formAttr, "canonical");
+    else if (activeScene != 0)
+        xml->setAttribute(sceneAttr, activeScene);
 
-    for (auto lane : { Lane::main, Lane::parallel })
+    for (auto lane : allLanes)
     {
         for (int i = 0; i < getNumEffects(lane); ++i)
         {
@@ -488,165 +746,292 @@ std::unique_ptr<juce::XmlElement> AudioEngine::createRackState(bool canonical) c
 
             child->setAttribute(typeAttr, effect->getTypeId());
 
-            if (lane == Lane::parallel)
-                child->setAttribute(laneAttr, "parallel");
+            if (lane != Lane::main)
+                child->setAttribute(laneAttr, laneName(lane));
 
             if (auto state = effect->saveState(form).createXml())
                 child->addChildElement(state.release());
         }
     }
 
+    if (split)
+    {
+        auto* route = xml->createNewChildElement(routeTag);
+        route->setAttribute(pathBAttr, pathBMode == PathBMode::blend ? "blend" : "serial");
+
+        if (auto state = splitter->saveState(form).createXml())
+            route->createNewChildElement(splitTag)->addChildElement(state.release());
+
+        if (auto state = merger->saveState(form).createXml())
+            route->createNewChildElement(mergeTag)->addChildElement(state.release());
+    }
+
     if (auto state = master->saveState(form).createXml())
         xml->createNewChildElement(masterTag)->addChildElement(state.release());
+
+    bool anyName = false;
+
+    for (const auto& name : sceneNames)
+        anyName = anyName || name.isNotEmpty();
+
+    if (anyName)
+    {
+        auto* scenes = xml->createNewChildElement(scenesTag);
+
+        for (int scene = 0; scene < numScenes; ++scene)
+        {
+            if (sceneNames[(size_t) scene].isEmpty())
+                continue;
+
+            auto* child = scenes->createNewChildElement(sceneTag);
+            child->setAttribute(indexAttr, scene);
+            child->setAttribute(nameAttr, sceneNames[(size_t) scene]);
+        }
+    }
 
     return xml;
 }
 
-bool AudioEngine::restoreRackState(const juce::XmlElement& xml)
+std::unique_ptr<juce::XmlElement> AudioEngine::upgradeRackState(const juce::XmlElement& xml)
 {
-    if (! xml.hasTagName(rackTag))
+    auto upgraded = std::make_unique<juce::XmlElement>(xml);
+
+    if (! xml.hasTagName(rackTag) || xml.getIntAttribute(versionAttr, 1) >= rackStateVersion)
+        return upgraded;
+
+    // Снапшот B был активен -> сцена 2 (старый <SNAPSHOT> педали прочтёт loadState)
+    if (upgraded->getStringAttribute(snapshotAttr) == "B")
+        upgraded->setAttribute(sceneAttr, 1);
+
+    upgraded->removeAttribute(snapshotAttr);
+
+    // Дорожка parallel (и parallelOnly-педали без дорожки в совсем старых) -> ветка B / Blend
+    bool anyParallel = false;
+
+    for (auto* child : upgraded->getChildWithTagNameIterator(effectTag))
+        anyParallel = anyParallel || child->getStringAttribute(laneAttr) == "parallel"
+                                  || EffectRegistry::isParallelOnly(child->getStringAttribute(typeAttr));
+
+    if (anyParallel)
+    {
+        for (auto* child : upgraded->getChildWithTagNameIterator(effectTag))
+        {
+            const bool parallel = child->getStringAttribute(laneAttr) == "parallel"
+                               || EffectRegistry::isParallelOnly(child->getStringAttribute(typeAttr));
+            child->setAttribute(laneAttr, parallel ? "b" : "a");
+        }
+
+        // Split Y и Merge 0 dB по умолчанию: A + B = основная цепочка + параллель, как было.
+        // Route - перед Master, как в createRackState
+        auto route = std::make_unique<juce::XmlElement>(routeTag);
+        route->setAttribute(pathBAttr, "blend");
+
+        const int masterIndex = upgraded->getIndexOfChildElement(upgraded->getChildByName(masterTag));
+        upgraded->insertChildElement(route.release(), masterIndex);
+    }
+
+    upgraded->setAttribute(versionAttr, rackStateVersion);
+    return upgraded;
+}
+
+bool AudioEngine::restoreRackState(const juce::XmlElement& sourceXml)
+{
+    if (! sourceXml.hasTagName(rackTag))
         return false;
+
+    const auto xml = upgradeRackState(sourceXml);
+    const int scene = juce::jlimit(0, numScenes - 1, xml->getIntAttribute(sceneAttr, 0));
 
     clearEffects();
 
-    for (auto* child : xml.getChildWithTagNameIterator(effectTag))
+    activeScene = scene;
+
+    auto* route = xml->getChildByName(routeTag);
+    split = route != nullptr;
+    pathBMode = route != nullptr && route->getStringAttribute(pathBAttr) == "blend" ? PathBMode::blend : PathBMode::serial;
+
+    for (auto* child : xml->getChildWithTagNameIterator(effectTag))
     {
         const auto typeId = child->getStringAttribute(typeAttr);
-
-        // Старые состояния не знали про дорожки: parallelOnly-эффекты переносим в параллель
-        const bool parallel = child->getStringAttribute(laneAttr) == "parallel"
-                           || EffectRegistry::isParallelOnly(typeId);
-
-        auto* effect = insertEffect(typeId, -1, parallel ? Lane::parallel : Lane::main);
+        auto* effect = insertEffect(typeId, -1, laneFromName(child->getStringAttribute(laneAttr)));
 
         if (effect == nullptr)
             continue;
 
         if (auto* state = child->getFirstChildElement())
-            effect->loadState(juce::ValueTree::fromXml(*state));
+            effect->loadState(juce::ValueTree::fromXml(*state), scene);
     }
+
+    auto loadOrReset = [scene](EffectBase& processor, const juce::XmlElement* holder)
+    {
+        if (holder != nullptr && holder->getFirstChildElement() != nullptr)
+        {
+            processor.loadState(juce::ValueTree::fromXml(*holder->getFirstChildElement()), scene);
+        }
+        else
+        {
+            resetToDefaults(processor);
+            processor.loadState(processor.saveState(), scene);
+        }
+    };
 
     // Пресеты до v.0.1.0 не знали про мастер - для них настройки по умолчанию
-    auto* masterState = xml.getChildByName(masterTag);
+    loadOrReset(*master,   xml->getChildByName(masterTag));
+    loadOrReset(*splitter, route != nullptr ? route->getChildByName(splitTag) : nullptr);
+    loadOrReset(*merger,   route != nullptr ? route->getChildByName(mergeTag) : nullptr);
 
-    if (masterState != nullptr && masterState->getFirstChildElement() != nullptr)
-    {
-        master->loadState(juce::ValueTree::fromXml(*masterState->getFirstChildElement()));
-    }
-    else
-    {
-        resetToDefaults(*master);
-        master->clearOtherSnapshot();
-    }
+    sceneNames.fill({});
 
-    activeSnapshot = xml.getStringAttribute(snapshotAttr) == "B" ? 1 : 0;
+    if (auto* scenes = xml->getChildByName(scenesTag))
+        for (auto* child : scenes->getChildWithTagNameIterator(sceneTag))
+            if (const int index = child->getIntAttribute(indexAttr, -1); juce::isPositiveAndBelow(index, numScenes))
+                sceneNames[(size_t) index] = child->getStringAttribute(nameAttr).substring(0, 24);
 
+    updateBlendFlags();
+    requestTopologyUpdate();
     return true;
 }
 
-AudioEngine::ApplyResult AudioEngine::applyRackState(const juce::XmlElement& xml)
+AudioEngine::ApplyResult AudioEngine::applyRackState(const juce::XmlElement& sourceXml)
 {
-    if (! xml.hasTagName(rackTag))
+    if (! sourceXml.hasTagName(rackTag))
         return ApplyResult::failed;
 
-    // Совпадает ли состав цепочки: те же типы в том же порядке на каждой дорожке
+    const auto xml = upgradeRackState(sourceXml);
+    const int scene = juce::jlimit(0, numScenes - 1, xml->getIntAttribute(sceneAttr, 0));
+
+    auto* route = xml->getChildByName(routeTag);
+    const auto mode = route != nullptr && route->getStringAttribute(pathBAttr) == "blend" ? PathBMode::blend : PathBMode::serial;
+
+    // Совпадает ли маршрут: деление, режим B и те же типы в том же порядке в каждом ряду
     std::vector<std::pair<EffectBase*, const juce::XmlElement*>> targets;
-    int mainIndex = 0, parallelIndex = 0;
-    bool sameChain = true;
+    std::array<int, numLanes> counts {};
+    bool sameChain = (route != nullptr) == split && (! split || mode == pathBMode);
 
-    for (auto* child : xml.getChildWithTagNameIterator(effectTag))
+    for (auto* child : xml->getChildWithTagNameIterator(effectTag))
     {
-        const auto typeId = child->getStringAttribute(typeAttr);
-        const bool parallel = child->getStringAttribute(laneAttr) == "parallel"
-                           || EffectRegistry::isParallelOnly(typeId);
+        if (! sameChain)
+            break;
 
-        auto* effect = parallel ? getEffect(parallelIndex++, Lane::parallel)
-                                : getEffect(mainIndex++, Lane::main);
+        const auto typeId = child->getStringAttribute(typeAttr);
+        const auto lane   = laneFromName(child->getStringAttribute(laneAttr));
+        auto* effect = getEffect(counts[(size_t) lane]++, lane);
 
         if (effect == nullptr || effect->getTypeId() != typeId)
-        {
             sameChain = false;
-            break;
-        }
-
-        targets.emplace_back(effect, child->getFirstChildElement());
+        else
+            targets.emplace_back(effect, child->getFirstChildElement());
     }
 
-    sameChain = sameChain && mainIndex == getNumEffects(Lane::main)
-                          && parallelIndex == getNumEffects(Lane::parallel);
+    for (auto lane : allLanes)
+        sameChain = sameChain && counts[(size_t) lane] == getNumEffects(lane);
 
     if (! sameChain)
-        return restoreRackState(xml) ? ApplyResult::rebuilt : ApplyResult::failed;
+        return restoreRackState(*xml) ? ApplyResult::rebuilt : ApplyResult::failed;
 
     // Загружаем только изменившиеся педали: у остальных не трогаем ни звук, ни IR
-    auto loadIfChanged = [](EffectBase& effect, const juce::XmlElement* state)
+    auto loadIfChanged = [scene](EffectBase& effect, const juce::XmlElement* state)
     {
         if (state == nullptr)
+        {
+            resetToDefaults(effect);
+            effect.loadState(effect.saveState(), scene);
             return;
+        }
 
         const auto current = effect.saveState().createXml();
 
-        if (current == nullptr || ! current->isEquivalentTo(state, false))
-            effect.loadState(juce::ValueTree::fromXml(*state));
+        if (current == nullptr || effect.getLiveScene() != scene || ! current->isEquivalentTo(state, false))
+            effect.loadState(juce::ValueTree::fromXml(*state), scene);
     };
 
     for (const auto& [effect, state] : targets)
-        loadIfChanged(*effect, state);
+        if (state != nullptr)
+            loadIfChanged(*effect, state);
 
-    auto* masterState = xml.getChildByName(masterTag);
-
-    if (masterState != nullptr && masterState->getFirstChildElement() != nullptr)
+    auto firstChildOf = [](const juce::XmlElement* holder) -> const juce::XmlElement*
     {
-        loadIfChanged(*master, masterState->getFirstChildElement());
-    }
-    else
+        return holder != nullptr ? holder->getFirstChildElement() : nullptr;
+    };
+
+    loadIfChanged(*master, firstChildOf(xml->getChildByName(masterTag)));
+
+    if (route != nullptr)
     {
-        resetToDefaults(*master);
-        master->clearOtherSnapshot();
+        loadIfChanged(*splitter, firstChildOf(route->getChildByName(splitTag)));
+        loadIfChanged(*merger,   firstChildOf(route->getChildByName(mergeTag)));
     }
 
-    activeSnapshot = xml.getStringAttribute(snapshotAttr) == "B" ? 1 : 0;
+    activeScene = scene;
+
+    sceneNames.fill({});
+
+    if (auto* scenes = xml->getChildByName(scenesTag))
+        for (auto* child : scenes->getChildWithTagNameIterator(sceneTag))
+            if (const int index = child->getIntAttribute(indexAttr, -1); juce::isPositiveAndBelow(index, numScenes))
+                sceneNames[(size_t) index] = child->getStringAttribute(nameAttr).substring(0, 24);
 
     return ApplyResult::inPlace;
 }
 
 //==============================================================================
-// Snapshots A/B
-void AudioEngine::selectSnapshot(int index)
+// Сцены
+void AudioEngine::selectScene(int scene)
 {
-    index = juce::jlimit(0, 1, index);
+    scene = juce::jlimit(0, numScenes - 1, scene);
 
-    if (index == activeSnapshot)
+    if (scene == activeScene)
         return;
 
-    for (auto lane : { Lane::main, Lane::parallel })
-        for (int i = 0; i < getNumEffects(lane); ++i)
-            getEffect(i, lane)->swapSnapshot();
+    for (auto* effect : getSceneParticipants())
+        effect->selectScene(scene);
 
-    master->swapSnapshot();
-    activeSnapshot = index;
+    activeScene = scene;
 }
 
-void AudioEngine::copySnapshotToOther()
+void AudioEngine::copySceneTo(int target)
 {
-    for (auto lane : { Lane::main, Lane::parallel })
-        for (int i = 0; i < getNumEffects(lane); ++i)
-            getEffect(i, lane)->copyToOtherSnapshot();
+    if (! juce::isPositiveAndBelow(target, numScenes) || target == activeScene)
+        return;
 
-    master->copyToOtherSnapshot();
+    for (auto* effect : getSceneParticipants())
+        effect->copyLiveToScene(target);
 }
 
-bool AudioEngine::hasSnapshots() const
+bool AudioEngine::sceneHasValues(int scene) const
 {
-    if (master->hasOtherSnapshot())
+    if (scene == activeScene)
         return true;
 
-    for (auto lane : { Lane::main, Lane::parallel })
-        for (int i = 0; i < getNumEffects(lane); ++i)
-            if (getEffect(i, lane)->hasOtherSnapshot())
-                return true;
+    for (auto* effect : getSceneParticipants())
+        if (effect->getSceneValues(scene).has_value())
+            return true;
 
     return false;
+}
+
+bool AudioEngine::hasScenes() const
+{
+    for (auto* effect : getSceneParticipants())
+        if (effect->hasScenes())
+            return true;
+
+    return false;
+}
+
+juce::String AudioEngine::getSceneName(int scene) const
+{
+    if (! juce::isPositiveAndBelow(scene, numScenes))
+        return {};
+
+    return sceneNames[(size_t) scene].isNotEmpty() ? sceneNames[(size_t) scene]
+                                                   : "Scene " + juce::String(scene + 1);
+}
+
+void AudioEngine::setSceneName(int scene, const juce::String& name)
+{
+    if (juce::isPositiveAndBelow(scene, numScenes))
+        sceneNames[(size_t) scene] = name.trim().substring(0, 24);
 }
 
 //==============================================================================

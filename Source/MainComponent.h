@@ -122,11 +122,11 @@ private:
     void updateHistoryButtons();
     bool handleShortcut(const juce::KeyPress& key);
 
-    // Snapshots A/B
-    void setupSnapshots();
-    void selectSnapshot(int index);
-    void showSnapshotMenu(int index);
-    void updateSnapshotButtons();
+    // Сцены (вкладки пресета)
+    void setupScenes();
+    void selectScene(int index);
+    void showSceneMenu(int index);
+    void updateSceneButtons();
 
     void setupKnob(juce::Slider& knob, juce::Label& label, const juce::String& name);
 
@@ -178,7 +178,7 @@ private:
         bool rightClick = false;
     };
 
-    std::array<RightClickButton, 2> snapshotButtons;
+    std::array<RightClickButton, AudioEngine::numScenes> sceneButtons;
 
     IconButton undoButton    { "Undo (Ctrl+Z)", Icons::Id::undo };
     IconButton redoButton    { "Redo (Ctrl+Y)", Icons::Id::redo };
@@ -234,7 +234,7 @@ private:
     juce::Component::SafePointer<juce::Component> shortcutTarget;
 
     RackComponent mainRack     { audioEngine, AudioEngine::Lane::main };
-    RackComponent parallelRack { audioEngine, AudioEngine::Lane::parallel };
+    RackComponent parallelRack { audioEngine, AudioEngine::Lane::pathB };   // временно до холста маршрута
     std::unique_ptr<EffectPanel> panel;
     juce::Viewport panelViewport;   // прокрутка, если панель выше свободного места
 

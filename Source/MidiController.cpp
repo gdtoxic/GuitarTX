@@ -28,7 +28,12 @@ namespace
             case K::looperStop:     return "looperStop";
             case K::looperUndo:     return "looperUndo";
             case K::looperClear:    return "looperClear";
-            case K::sampler:      return "sampler";
+            case K::sampler:        return "sampler";
+            case K::sceneNext:      return "sceneNext";
+            case K::scene1:         return "scene1";
+            case K::scene2:         return "scene2";
+            case K::scene3:         return "scene3";
+            case K::scene4:         return "scene4";
         }
         return "parameter";
     }
@@ -37,7 +42,8 @@ namespace
     {
         using K = MidiController::Kind;
         for (auto kind : { K::parameter, K::footswitch, K::nextPreset, K::previousPreset, K::tuner, K::record, K::snapshot, K::tapTempo, K::drums, K::listen,
-                           K::looper, K::looperStop, K::looperUndo, K::looperClear, K::sampler })
+                           K::looper, K::looperStop, K::looperUndo, K::looperClear, K::sampler,
+                           K::sceneNext, K::scene1, K::scene2, K::scene3, K::scene4 })
             if (kindToString(kind) == text)
                 return kind;
         return std::nullopt;
@@ -86,10 +92,27 @@ bool MidiController::supportsHold(Kind kind) noexcept
         case Kind::looperUndo:
         case Kind::looperClear:
         case Kind::sampler:
+        case Kind::sceneNext:
+        case Kind::scene1:
+        case Kind::scene2:
+        case Kind::scene3:
+        case Kind::scene4:
             return false;
     }
 
     return false;
+}
+
+int MidiController::sceneIndex(Kind kind) noexcept
+{
+    switch (kind)
+    {
+        case Kind::scene1: return 0;
+        case Kind::scene2: return 1;
+        case Kind::scene3: return 2;
+        case Kind::scene4: return 3;
+        default:           return -1;
+    }
 }
 
 juce::String MidiController::modeName(SwitchMode mode)
@@ -391,6 +414,19 @@ void MidiController::applyController(int channel, int controller, int value)
                 if (newPress && onToggleSampler)
                     onToggleSampler();
                 break;
+
+            case Kind::sceneNext:
+                if (newPress && onNextScene)
+                    onNextScene();
+                break;
+
+            case Kind::scene1:
+            case Kind::scene2:
+            case Kind::scene3:
+            case Kind::scene4:
+                if (newPress && onSelectScene)
+                    onSelectScene(sceneIndex(mapping.kind));
+                break;
         }
     }
 }
@@ -400,10 +436,15 @@ EffectBase* MidiController::findEffect(const juce::String& effectType) const
     if (effectType == "master")
         return &engine.getMaster();
 
-    for (auto lane : { AudioEngine::Lane::main, AudioEngine::Lane::parallel })
-        for (int i = 0; i < engine.getNumEffects(lane); ++i)
-            if (auto* effect = engine.getEffect(i, lane); effect != nullptr && effect->getTypeId() == effectType)
-                return effect;
+    if (effectType == SplitProcessor::typeId)
+        return engine.isSplit() ? &engine.getSplitProcessor() : nullptr;
+
+    if (effectType == MergeProcessor::typeId)
+        return engine.isSplit() ? &engine.getMergeProcessor() : nullptr;
+
+    for (auto* effect : engine.getAllEffects())
+        if (effect->getTypeId() == effectType)
+            return effect;
 
     return nullptr;
 }
@@ -417,10 +458,9 @@ void MidiController::tapTempo()
 
     GlobalTempo::get().setBpm(*bpm);
 
-    for (auto lane : { AudioEngine::Lane::main, AudioEngine::Lane::parallel })
-        for (int i = 0; i < engine.getNumEffects(lane); ++i)
-            if (auto* glitch = dynamic_cast<GlitchProcessor*>(engine.getEffect(i, lane)); glitch != nullptr && ! glitch->isSynced())
-                glitch->setTempo(*bpm);
+    for (auto* effect : engine.getAllEffects())
+        if (auto* glitch = dynamic_cast<GlitchProcessor*>(effect); glitch != nullptr && ! glitch->isSynced())
+            glitch->setTempo(*bpm);
 
     if (onTapTempo)
         onTapTempo(*bpm);
@@ -546,6 +586,12 @@ juce::String MidiController::describeTarget(const LearnTarget& target) const
         if (type == "master")
             return "Master";
 
+        if (type == SplitProcessor::typeId)
+            return "Split";
+
+        if (type == MergeProcessor::typeId)
+            return "Merge";
+
         for (const auto& d : EffectRegistry::getAll())
             if (d.typeId == type)
                 return d.displayName.upToFirstOccurrenceOf(" (", false, false);
@@ -559,9 +605,14 @@ juce::String MidiController::describeTarget(const LearnTarget& target) const
         {
             juce::String parameterName = target.parameterId;
 
-            if (target.effectType == "master")
+            EffectBase* fixed = target.effectType == "master"                ? static_cast<EffectBase*>(&engine.getMaster())
+                              : target.effectType == SplitProcessor::typeId ? static_cast<EffectBase*>(&engine.getSplitProcessor())
+                              : target.effectType == MergeProcessor::typeId ? static_cast<EffectBase*>(&engine.getMergeProcessor())
+                                                                            : nullptr;
+
+            if (fixed != nullptr)
             {
-                if (auto* p = engine.getMaster().getValueTreeState().getParameter(target.parameterId))
+                if (auto* p = fixed->getValueTreeState().getParameter(target.parameterId))
                     parameterName = p->getName(32);
             }
             else
@@ -588,7 +639,7 @@ juce::String MidiController::describeTarget(const LearnTarget& target) const
         case Kind::previousPreset: return "Previous preset";
         case Kind::tuner:          return "Tuner on/off";
         case Kind::record:         return "Record start/stop";
-        case Kind::snapshot:       return "Snapshot A/B";
+        case Kind::snapshot:       return "Scene 1 / 2";
         case Kind::tapTempo:       return "Tap tempo";
         case Kind::drums:          return "Drums play/stop";
         case Kind::listen:         return "Drums LISTEN";
@@ -596,7 +647,12 @@ juce::String MidiController::describeTarget(const LearnTarget& target) const
         case Kind::looperStop:     return "Looper stop";
         case Kind::looperUndo:     return "Looper undo / redo";
         case Kind::looperClear:    return "Looper clear";
-        case Kind::sampler:      return "Sampler on/off";
+        case Kind::sampler:        return "Sampler on/off";
+        case Kind::sceneNext:      return "Next scene";
+        case Kind::scene1:         return "Scene 1";
+        case Kind::scene2:         return "Scene 2";
+        case Kind::scene3:         return "Scene 3";
+        case Kind::scene4:         return "Scene 4";
     }
 
     return {};
