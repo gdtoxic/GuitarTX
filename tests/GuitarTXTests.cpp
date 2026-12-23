@@ -39,6 +39,8 @@
 #include "InputSampler.h"
 #include "EditHistory.h"
 #include "MasterProcessor.h"
+#include "RouteProcessors.h"
+#include "SubProcessor.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -656,16 +658,16 @@ static void testPresets()
 
         ++factory;
         CHECK(presets.loadPreset(preset), "preset %s failed to load", preset.name.toRawUTF8());
-        CHECK(engine.getNumEffects() + engine.getNumEffects(AudioEngine::Lane::parallel) > 0,
+        CHECK(! engine.getAllEffects().empty(),
               "preset %s is empty", preset.name.toRawUTF8());
         CHECK(! presets.isModified(), "preset %s reports modified right after load", preset.name.toRawUTF8());
 
-        if (engine.hasSnapshots())
+        if (engine.hasScenes())
         {
             ++withSnapshots;
-            engine.selectSnapshot(1);
+            engine.selectScene(1);
             CHECK(! presets.isModified(), "preset %s reports modified after switching to B", preset.name.toRawUTF8());
-            engine.selectSnapshot(0);
+            engine.selectScene(0);
             CHECK(! presets.isModified(), "preset %s reports modified after switching back to A", preset.name.toRawUTF8());
         }
     }
@@ -867,6 +869,282 @@ static float valueOf(EffectBase& effect, const char* id)
     return p->convertFrom0to1(p->getValue());
 }
 
+static juce::AudioBuffer<float> renderRack(const juce::XmlElement& sourceRack, const std::vector<float>& input, double sr, int block);
+static juce::AudioBuffer<float> renderLegacyRack(const juce::XmlElement& rack, const std::vector<float>& input, double sr, int block);
+
+// v0.7: Split (Y / Crossover) и Merge (уровень, панорама, Mute)
+static void testRouteProcessors()
+{
+    const double sr = 48000.0;
+    const int block = 256, length = 187 * block;   // кратно блоку, ~1 с
+
+    auto renderSine = [&](double freq, auto&& configure)
+    {
+        SplitProcessor splitter;
+        MergeProcessor merger;
+        configure(splitter, merger);
+
+        splitter.setPlayConfigDetails(2, 4, sr, block);
+        splitter.prepareToPlay(sr, block);
+        merger.setPlayConfigDetails(4, 2, sr, block);
+        merger.prepareToPlay(sr, block);
+
+        juce::AudioBuffer<float> four(4, block), out(2, length);
+        juce::MidiBuffer midi;
+
+        for (int start = 0; start < length; start += block)
+        {
+            four.clear();
+
+            for (int k = 0; k < block; ++k)
+            {
+                const float x = (float) (0.5 * std::sin(2.0 * juce::MathConstants<double>::pi * freq * (start + k) / sr));
+                four.setSample(0, k, x);
+                four.setSample(1, k, x);
+            }
+
+            splitter.processBlock(four, midi);
+            merger.processBlock(four, midi);
+
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom(ch, start, four, ch, 0, block);
+        }
+
+        // Амплитуда во второй половине (фильтры установились)
+        return std::pair { out.getMagnitude(0, length / 2, length / 2), out.getMagnitude(1, length / 2, length / 2) };
+    };
+
+    // Y, обе ветки 0 dB: A + B = 2 x вход
+    const auto [yL, yR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor&) {});
+    CHECK(std::abs(yL - 1.0f) < 0.01f && std::abs(yR - 1.0f) < 0.01f, "Y split sum: %.3f / %.3f", yL, yR);
+
+    // Crossover: низ + верх = исходный сигнал на любой частоте
+    float worst = 0.0f;
+
+    for (double freq : { 60.0, 200.0, 300.0, 450.0, 1000.0, 5000.0 })
+    {
+        const auto [l, r] = renderSine(freq, [](SplitProcessor& split, MergeProcessor&) { setParam(split, "mode", 1.0f); setParam(split, "freq", 300.0f); });
+        worst = std::max(worst, std::abs(juce::Decibels::gainToDecibels(l / 0.5f)));
+        juce::ignoreUnused(r);
+    }
+
+    std::printf("Route: Y sum %.3f, crossover flat within %.3f dB\n", yL, worst);
+    CHECK(worst < 0.1f, "crossover sum is not flat: %.3f dB", worst);
+
+    // Crossover без ветки B (B muted): на 60 Гц почти весь сигнал, на 5 кГц почти ничего
+    const auto [lowA, lowAR]   = renderSine(60.0,   [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
+    const auto [highA, highAR] = renderSine(5000.0, [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
+    juce::ignoreUnused(lowAR, highAR);
+    CHECK(lowA > 0.45f && highA < 0.01f, "crossover A: low %.3f, high %.4f", lowA, highA);
+
+    // Уровень и панорама: A -6 dB, B mute; A в правый край
+    const auto [levelL, levelR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "levelA", -6.0f); setParam(merge, "muteB", 1.0f); });
+    const auto [panL, panR]     = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "panA", 100.0f); setParam(merge, "muteB", 1.0f); });
+    std::printf("Route: A -6 dB -> %.3f / %.3f, A pan right -> %.3f / %.3f\n", levelL, levelR, panL, panR);
+    CHECK(std::abs(levelL - 0.25f) < 0.005f && std::abs(levelR - 0.25f) < 0.005f, "merge level");
+    CHECK(panL < 0.001f && std::abs(panR - 0.5f) < 0.005f, "merge pan");
+}
+
+// v0.7: операции маршрута в движке и сохранение
+static void testRouteEngine()
+{
+    AudioEngine engine;
+    engine.createDefaultRack();   // gate, distortion, cabinet
+
+    using L = AudioEngine::Lane;
+    CHECK(! engine.isSplit() && engine.insertEffect(SubProcessor::typeId) == nullptr && engine.insertEffect(DelayProcessor::typeId, -1, L::pathA) == nullptr,
+          "without split: no Sub 808 in main, no path A");
+
+    engine.setSplit(true);
+    CHECK(engine.isSplit() && engine.getNumEffects(L::main) == 3, "split at the end of main");
+
+    // Delay в A, Sub в B, Reverb после Merge
+    auto* delay  = engine.insertEffect(DelayProcessor::typeId, -1, L::pathA);
+    auto* sub    = engine.insertEffect(SubProcessor::typeId, -1, L::pathB);
+    auto* reverb = engine.insertEffect(ReverbProcessor::typeId, -1, L::post);
+    CHECK(delay != nullptr && sub != nullptr && reverb != nullptr, "insert into routes");
+    CHECK(engine.insertEffect(SubProcessor::typeId, -1, L::post) == nullptr, "Sub 808 only in paths");
+
+    // Split левее кабинета: кабинет уходит в ветку A
+    CHECK(engine.setSplitPosition(2) && engine.getNumEffects(L::main) == 2 && engine.getEffect(0, L::pathA)->getTypeId() == CabinetProcessor::typeId,
+          "split position");
+
+    // Merge правее: Reverb уходит в конец A
+    CHECK(engine.setMergePosition(engine.getNumEffects(L::pathA) + 1) && engine.getNumEffects(L::post) == 0
+          && engine.getEffect(engine.getNumEffects(L::pathA) - 1, L::pathA) == reverb, "merge position");
+
+    // Перенос между рядами - тот же объект
+    CHECK(engine.moveEffectToLane(L::pathA, engine.indexOf(reverb, L::pathA), L::post, 0) && engine.getEffect(0, L::post) == reverb, "move to lane");
+    CHECK(! engine.moveEffectToLane(L::pathB, 0, L::main, 0), "Sub 808 cannot leave the path");
+
+    // Blend: педали B выключены - молчат
+    engine.setPathBMode(AudioEngine::PathBMode::blend);
+    CHECK(sub->isParallelBranch() && ! delay->isParallelBranch(), "blend flags");
+
+    setParam(engine.getMergeProcessor(), "levelB", -4.0f);
+    setParam(engine.getSplitProcessor(), "mode", 1.0f);
+
+    // Сохранение / восстановление
+    const auto state = engine.createRackState();
+    AudioEngine other;
+    CHECK(other.restoreRackState(*state), "restore route");
+    CHECK(other.isSplit() && other.getPathBMode() == AudioEngine::PathBMode::blend
+          && other.getNumEffects(L::main) == 2 && other.getNumEffects(L::pathA) == 2 && other.getNumEffects(L::pathB) == 1
+          && other.getNumEffects(L::post) == 1 && std::abs(valueOf(other.getMergeProcessor(), "levelB") + 4.0f) < 0.05f
+          && other.getSplitProcessor().getMode() == SplitProcessor::Mode::crossover, "route round trip");
+
+    // Та же схема - применение на месте, без пересборки
+    setParam(*other.getEffect(0, L::post), "mix", 10.0f);
+    CHECK(other.applyRackState(*state) == AudioEngine::ApplyResult::inPlace, "apply route in place");
+
+    // Без деления: A, B, post - в main, Sub 808 удаляется
+    engine.setSplit(false);
+    CHECK(! engine.isSplit() && engine.getNumEffects(L::main) == 5 && engine.getNumEffects(L::pathB) == 0, "unsplit: %d pedals", engine.getNumEffects(L::main));
+
+    for (auto* effect : engine.getAllEffects())
+        CHECK(effect->getTypeId() != SubProcessor::typeId && ! effect->isParallelBranch(), "unsplit leftovers");
+}
+
+// v0.7: 4 сцены, имена, старый формат A/B
+static void testScenes()
+{
+    AudioEngine engine;
+    engine.createDefaultRack();
+
+    auto* dist = engine.getEffect(1);
+    auto* gate = engine.getEffect(0);
+
+    for (int scene = 0; scene < AudioEngine::numScenes; ++scene)
+    {
+        engine.selectScene(scene);
+        setParam(*dist, "gain", 10.0f + 10.0f * scene);
+    }
+
+    engine.selectScene(3);
+    setParam(*gate, EffectBase::enabledParameterId, 0.0f);
+    engine.setSceneName(3, "Ambient");
+
+    bool ok = true;
+
+    for (int scene : { 0, 2, 1, 3, 0 })
+    {
+        engine.selectScene(scene);
+        ok = ok && std::abs(valueOf(*dist, "gain") - (10.0f + 10.0f * scene)) < 0.05f
+                && gate->isEffectEnabled() == (scene != 3);
+    }
+
+    CHECK(ok, "4 scenes switching");
+
+    // Копия сцены
+    engine.selectScene(2);
+    engine.copySceneTo(1);
+    engine.selectScene(1);
+    CHECK(std::abs(valueOf(*dist, "gain") - 30.0f) < 0.05f, "copy scene");
+
+    // Сохранение в сцене 4
+    engine.selectScene(3);
+    const auto state = engine.createRackState();
+    AudioEngine other;
+    other.restoreRackState(*state);
+    const bool restored = other.getActiveScene() == 3 && other.getSceneName(3) == "Ambient" && other.getSceneName(0) == "Scene 1"
+                       && ! other.getEffect(0)->isEffectEnabled();
+    other.selectScene(0);
+    CHECK(restored && std::abs(valueOf(*other.getEffect(1), "gain") - 10.0f) < 0.05f, "scenes round trip");
+
+    // Каноничная форма не зависит от активной сцены
+    const auto canonical3 = engine.createRackState(true);
+    engine.selectScene(0);
+    CHECK(engine.createRackState(true)->isEquivalentTo(canonical3.get(), false), "canonical form depends on scene");
+
+    // Старый формат: снапшот B активен -> сцена 2, A -> сцена 1
+    auto legacy = juce::parseXML(R"(<GuitarTXRack version="2" snapshot="B">
+        <Effect type="distortion"><PARAMS><PARAM id="gain" value="50"/><SNAPSHOT gain="0.2"/></PARAMS></Effect>
+    </GuitarTXRack>)");
+
+    AudioEngine old;
+    CHECK(legacy != nullptr && old.restoreRackState(*legacy), "legacy restore");
+    const float liveGain = valueOf(*old.getEffect(0), "gain");
+    const int liveScene = old.getActiveScene();
+    old.selectScene(0);
+    const float aGain = valueOf(*old.getEffect(0), "gain");
+    std::printf("Scenes: legacy B active -> scene %d gain %.1f, A gain %.1f\n", liveScene + 1, liveGain, aGain);
+    CHECK(liveScene == 1 && std::abs(liveGain - 50.0f) < 0.05f && std::abs(aGain - 12.0f) < 0.05f, "legacy snapshot -> scenes");
+}
+
+// v0.7: старые пресеты звучат как раньше - рендер по новой схеме = рендер по старой
+static void testPresetMigration()
+{
+    const double sr = 48000.0;
+    const int block = 256;
+    std::vector<float> input((size_t) (sr * 1.5));
+
+    for (size_t i = 0; i < input.size(); ++i)
+        input[i] = 0.3f * tone((double) i / sr, 82.4) * (i % 24000 < 18000 ? 1.0f : 0.0f);
+
+    AudioEngine engine;
+    PresetManager presets(engine);
+    int checked = 0, withParallel = 0, randomised = 0;
+    double worst = 0.0;
+    juce::String worstName;
+
+    for (const auto& preset : presets.getPresets())
+    {
+        if (! preset.isFactory)
+            continue;
+
+        const auto legacy = presets.createFactoryXml(preset.name);
+
+        if (legacy == nullptr)
+            continue;
+
+        bool parallel = false;
+        for (auto* child : legacy->getChildWithTagNameIterator("Effect"))
+            parallel = parallel || child->getStringAttribute("lane") == "parallel";
+
+        withParallel += parallel ? 1 : 0;
+
+        for (int scene : { 0, 1 })
+        {
+            juce::XmlElement legacyScene(*legacy);
+            if (scene == 1) legacyScene.setAttribute("snapshot", "B");
+
+            const auto before = renderLegacyRack(legacyScene, input, sr, block);
+
+            // Случайные эффекты (LFO Random у Pitch и т.п.) звучат по-разному при каждом рендере:
+            // такие пресеты сравнивать нельзя
+            const auto again = renderLegacyRack(legacyScene, input, sr, block);
+            double noise = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < before.getNumSamples(); ++i)
+                    noise = std::max(noise, (double) std::abs(before.getSample(ch, i) - again.getSample(ch, i)));
+
+            if (noise > 1.0e-6)
+            {
+                ++randomised;
+                continue;
+            }
+
+            // Через движок: загрузка старого XML и сохранение в новом виде
+            engine.restoreRackState(legacyScene);
+            const auto after = renderRack(*engine.createRackState(), input, sr, block);
+
+            double diff = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < before.getNumSamples(); ++i)
+                    diff = std::max(diff, (double) std::abs(before.getSample(ch, i) - after.getSample(ch, i)));
+
+            if (diff > worst) { worst = diff; worstName = preset.name + (scene == 1 ? " (B)" : ""); }
+        }
+
+        ++checked;
+    }
+
+    std::printf("Preset migration: %d presets (%d with parallel pedals, %d random scenes skipped), max difference %.2e (%s)\n",
+                checked, withParallel, randomised, worst, worstName.toRawUTF8());
+    CHECK(checked >= 120 && withParallel > 0 && worst < 1.0e-4, "migrated presets sound different: %.2e in %s", worst, worstName.toRawUTF8());
+}
+
+
 static void testSnapshots()
 {
     AudioEngine engine;
@@ -876,15 +1154,15 @@ static void testSnapshots()
     auto* dist = engine.getEffect(1);
     setParam(*dist, "gain", 30.0f);
 
-    engine.selectSnapshot(1);
-    CHECK(engine.getActiveSnapshot() == 1 && std::abs(valueOf(*dist, "gain") - 30.0f) < 0.05f, "new snapshot B must start as a copy of A");
+    engine.selectScene(1);
+    CHECK(engine.getActiveScene() == 1 && std::abs(valueOf(*dist, "gain") - 30.0f) < 0.05f, "new snapshot B must start as a copy of A");
 
     setParam(*dist, "gain", 55.0f);
     setParam(*gate, EffectBase::enabledParameterId, 0.0f);
 
-    engine.selectSnapshot(0);
+    engine.selectScene(0);
     const bool aOk = std::abs(valueOf(*dist, "gain") - 30.0f) < 0.05f && gate->isEffectEnabled();
-    engine.selectSnapshot(1);
+    engine.selectScene(1);
     const bool bOk = std::abs(valueOf(*dist, "gain") - 55.0f) < 0.05f && ! gate->isEffectEnabled();
     std::printf("Snapshots: A gain %.1f / gate on, B gain %.1f / gate off -> %s\n", 30.0f, valueOf(*dist, "gain"), aOk && bOk ? "ok" : "FAIL");
     CHECK(aOk && bOk, "snapshot switching");
@@ -894,15 +1172,15 @@ static void testSnapshots()
     AudioEngine other;
     CHECK(other.restoreRackState(*state), "restore with snapshots");
     auto* dist2 = other.getEffect(1);
-    const bool restoredB = other.getActiveSnapshot() == 1 && std::abs(valueOf(*dist2, "gain") - 55.0f) < 0.05f;
-    other.selectSnapshot(0);
+    const bool restoredB = other.getActiveScene() == 1 && std::abs(valueOf(*dist2, "gain") - 55.0f) < 0.05f;
+    other.selectScene(0);
     const bool restoredA = std::abs(valueOf(*dist2, "gain") - 30.0f) < 0.05f && other.getEffect(0)->isEffectEnabled();
     std::printf("Snapshots XML round trip: B %s, A %s\n", restoredB ? "ok" : "FAIL", restoredA ? "ok" : "FAIL");
     CHECK(restoredB && restoredA, "snapshot XML round trip");
 
     // Каноничная форма: в B она совпадает с "тем же пресетом в A"
     auto canonicalB = engine.createRackState(true);
-    engine.selectSnapshot(0);
+    engine.selectScene(0);
     auto canonicalA = engine.createRackState(true);
     CHECK(canonicalA->isEquivalentTo(canonicalB.get(), false), "canonical form differs between A and B");
 
@@ -912,10 +1190,10 @@ static void testSnapshots()
         if (preset.isFactory && preset.name == "Modern Metal A/B")
             presets.loadPreset(preset);
 
-    CHECK(engine.hasSnapshots(), "factory A/B preset has no snapshot B");
+    CHECK(engine.hasScenes(), "factory A/B preset has no snapshot B");
     auto* lead = engine.getEffect(2);
     const float gainA = valueOf(*lead, "gain");
-    engine.selectSnapshot(1);
+    engine.selectScene(1);
     const float gainB = valueOf(*lead, "gain");
     const bool unchanged = ! presets.isModified();
     setParam(*lead, "gain", 20.0f);
@@ -928,7 +1206,7 @@ static void testSnapshots()
     for (const auto& preset : presets.getPresets())
         if (preset.isFactory && preset.name == "Doom 808")
             presets.loadPreset(preset);
-    CHECK(engine.getActiveSnapshot() == 0 && ! engine.hasSnapshots(), "snapshot state leaked into the next preset");
+    CHECK(engine.getActiveScene() == 0 && ! engine.hasScenes(), "snapshot state leaked into the next preset");
 
     // Сессия v0.3.0: эталон в обычной форме и без новых параметров Pitch (LFO) - не "изменён"
     for (const auto& preset : presets.getPresets())
@@ -3450,7 +3728,7 @@ static void testEditHistory()
 
     // Переключение A/B - не правка
     const int stepsBefore = history.getNumUndoSteps();
-    engine.selectSnapshot(1);
+    engine.selectScene(1);
     history.poll();
     history.poll();
     CHECK(history.getNumUndoSteps() == stepsBefore, "A/B switch must not be an undo step");
@@ -3460,9 +3738,9 @@ static void testEditHistory()
     history.poll();
     history.poll();
     history.undo();
-    CHECK(engine.getActiveSnapshot() == 1 && std::abs(valueOf(*dist, "gain") - 50.0f) < 0.05f,
-          "undo in snapshot B: active %d, gain %.2f", engine.getActiveSnapshot(), valueOf(*dist, "gain"));
-    engine.selectSnapshot(0);
+    CHECK(engine.getActiveScene() == 1 && std::abs(valueOf(*dist, "gain") - 50.0f) < 0.05f,
+          "undo in snapshot B: active %d, gain %.2f", engine.getActiveScene(), valueOf(*dist, "gain"));
+    engine.selectScene(0);
     history.reset();
 
     // Состав цепочки: Undo пересобирает её
@@ -3522,7 +3800,7 @@ static void testEditHistory()
             presets.loadPreset(preset);
 
     history.reset();
-    auto* first = engine.getEffect(0);
+    auto* first = engine.getAllEffects().front();   // с параллелью педали стоят в ветке A
     const bool wasOn = first->isEffectEnabled();
     setParam(*first, EffectBase::enabledParameterId, wasOn ? 0.0f : 1.0f);
     history.poll();
@@ -3579,8 +3857,132 @@ static constexpr bool   enforceLoudness   = true;   // B: вровень с A, �
 // Громкость - по BS.1770 (K-взвешивание, без гейта), dB относительно полной шкалы
 
 // Отрисовать состояние педалборда (формат createRackState) офлайн
-static juce::AudioBuffer<float> renderRack(const juce::XmlElement& rack, const std::vector<float>& input, double sr, int block)
+// Офлайн-рендер цепочки по её XML - та же схема, что собирает AudioEngine:
+// [main] -> Split -> A | B (последовательно или Blend) -> Merge -> [post] -> Master.
+// Старый формат (до v0.7) сначала переводится upgradeRackState
+static juce::AudioBuffer<float> renderRack(const juce::XmlElement& sourceRack, const std::vector<float>& input, double sr, int block)
 {
+    const auto rack = AudioEngine::upgradeRackState(sourceRack);
+    const int scene = rack->getIntAttribute("scene", 0);
+
+    using Chain = std::vector<std::unique_ptr<EffectBase>>;
+    std::map<juce::String, Chain> lanes;
+
+    auto* route = rack->getChildByName("Route");
+    const bool blend = route != nullptr && route->getStringAttribute("pathB") == "blend";
+
+    for (auto* child : rack->getChildWithTagNameIterator("Effect"))
+    {
+        auto effect = EffectRegistry::create(child->getStringAttribute("type"));
+        if (effect == nullptr) continue;
+
+        const auto lane = child->getStringAttribute("lane", "main");
+        effect->setParallelBranch(lane == "b" && blend);
+
+        if (auto* state = child->getFirstChildElement())
+            effect->loadState(juce::ValueTree::fromXml(*state), scene);
+
+        lanes[lane].push_back(std::move(effect));
+    }
+
+    MasterProcessor master;
+    SplitProcessor splitter;
+    MergeProcessor merger;
+
+    auto loadInto = [scene](EffectBase& e, const juce::XmlElement* holder)
+    {
+        if (holder != nullptr)
+            if (auto* state = holder->getFirstChildElement())
+                e.loadState(juce::ValueTree::fromXml(*state), scene);
+    };
+
+    loadInto(master, rack->getChildByName("Master"));
+
+    if (route != nullptr)
+    {
+        loadInto(splitter, route->getChildByName("Split"));
+        loadInto(merger,   route->getChildByName("Merge"));
+    }
+
+    auto prepare = [sr, block](EffectBase& e, int ins, int outs) { e.setPlayConfigDetails(ins, outs, sr, block); e.prepareToPlay(sr, block); };
+
+    for (auto& [name, chain] : lanes)
+        for (auto& e : chain)
+            prepare(*e, 2, 2);
+
+    prepare(master, 2, 2);
+    prepare(splitter, 2, 4);
+    prepare(merger, 4, 2);
+
+    juce::AudioBuffer<float> out(2, (int) input.size());
+    juce::AudioBuffer<float> buf(2, block), four(4, block), pathA(2, block), pathB(2, block), branch(2, block);
+    juce::MidiBuffer midi;
+
+    auto run = [&midi](Chain& chain, juce::AudioBuffer<float>& b) { for (auto& e : chain) e->processBlock(b, midi); };
+
+    for (int start = 0; start < (int) input.size(); start += block)
+    {
+        const int n = juce::jmin(block, (int) input.size() - start);
+
+        for (auto* b : { &buf, &four, &pathA, &pathB, &branch })
+            b->setSize(b->getNumChannels(), n, false, false, true);
+
+        for (int ch = 0; ch < 2; ++ch)
+            buf.copyFrom(ch, 0, input.data() + start, n);
+
+        run(lanes["main"], buf);
+
+        if (route != nullptr)
+        {
+            four.clear();
+            for (int ch = 0; ch < 2; ++ch) four.copyFrom(ch, 0, buf, ch, 0, n);
+            splitter.processBlock(four, midi);
+
+            for (int ch = 0; ch < 2; ++ch) pathA.copyFrom(ch, 0, four, ch, 0, n);
+            run(lanes["a"], pathA);
+
+            if (blend)
+            {
+                pathB.clear();
+
+                for (auto& e : lanes["b"])
+                {
+                    for (int ch = 0; ch < 2; ++ch) branch.copyFrom(ch, 0, four, ch + 2, 0, n);
+                    e->processBlock(branch, midi);
+                    for (int ch = 0; ch < 2; ++ch) pathB.addFrom(ch, 0, branch, ch, 0, n);
+                }
+            }
+            else
+            {
+                for (int ch = 0; ch < 2; ++ch) pathB.copyFrom(ch, 0, four, ch + 2, 0, n);
+                run(lanes["b"], pathB);
+            }
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                four.copyFrom(ch, 0, pathA, ch, 0, n);
+                four.copyFrom(ch + 2, 0, pathB, ch, 0, n);
+            }
+
+            merger.processBlock(four, midi);
+            for (int ch = 0; ch < 2; ++ch) buf.copyFrom(ch, 0, four, ch, 0, n);
+            run(lanes["post"], buf);
+        }
+
+        master.processBlock(buf, midi);
+
+        for (int ch = 0; ch < 2; ++ch)
+            out.copyFrom(ch, start, buf, ch, 0, n);
+    }
+
+    return out;
+}
+
+// Рендер старым способом (до v0.7): основная цепочка + каждая параллельная педаль отдельно
+// от сухого входа, выключенная параллельная педаль молчит. Эталон для проверки переноса пресетов
+static juce::AudioBuffer<float> renderLegacyRack(const juce::XmlElement& rack, const std::vector<float>& input, double sr, int block)
+{
+    const bool snapshotB = rack.getStringAttribute("snapshot") == "B";
     std::vector<std::unique_ptr<EffectBase>> mainChain, parallel;
 
     for (auto* child : rack.getChildWithTagNameIterator("Effect"))
@@ -3589,17 +3991,18 @@ static juce::AudioBuffer<float> renderRack(const juce::XmlElement& rack, const s
         if (effect == nullptr) continue;
 
         if (auto* state = child->getFirstChildElement())
-            effect->loadState(juce::ValueTree::fromXml(*state));
+            effect->loadState(juce::ValueTree::fromXml(*state), snapshotB ? 1 : 0);
 
         const bool isParallel = child->getStringAttribute("lane") == "parallel"
                              || EffectRegistry::isParallelOnly(child->getStringAttribute("type"));
+        effect->setParallelBranch(isParallel);
         (isParallel ? parallel : mainChain).push_back(std::move(effect));
     }
 
     MasterProcessor master;
     if (auto* masterXml = rack.getChildByName("Master"))
         if (auto* state = masterXml->getFirstChildElement())
-            master.loadState(juce::ValueTree::fromXml(*state));
+            master.loadState(juce::ValueTree::fromXml(*state), snapshotB ? 1 : 0);
 
     auto prepare = [sr, block](EffectBase& e) { e.setPlayConfigDetails(2, 2, sr, block); e.prepareToPlay(sr, block); };
     for (auto& e : mainChain) prepare(*e);
@@ -3705,13 +4108,13 @@ static void testPresetLoudness()
         rows.push_back({ preset.name, preset.category, loudness, peak });
 
         // Снапшот B: тот же вход, переключено на B
-        if (engine.hasSnapshots())
+        if (engine.hasScenes())
         {
-            engine.selectSnapshot(1);
+            engine.selectScene(1);
             const auto rackB = engine.createRackState();
             const auto [loudnessB, peakB] = measureLoudness(renderRack(*rackB, input, sr, block), sr, 0.3);
             rowsB.push_back({ preset.name, preset.category, loudnessB, peakB });
-            engine.selectSnapshot(0);
+            engine.selectScene(0);
         }
     }
 
@@ -3775,6 +4178,14 @@ int main()
     testEqCurves();
     stage("testCabinetClearIr");
     testCabinetClearIr();
+    stage("testRouteProcessors");
+    testRouteProcessors();
+    stage("testRouteEngine");
+    testRouteEngine();
+    stage("testScenes");
+    testScenes();
+    stage("testPresetMigration");
+    testPresetMigration();
     stage("testSnapshots");
     testSnapshots();
     stage("testRecorder");

@@ -2,6 +2,7 @@
 
 #include "ProcessorBase.h"
 
+#include <array>
 #include <map>
 #include <optional>
 
@@ -25,6 +26,9 @@ public:
 
     explicit EffectBase(Layout layout);
 
+    // Узлы маршрута с другим числом каналов (Split, Merge)
+    EffectBase(Layout layout, const BusesProperties& buses);
+
     // Стабильный идентификатор типа для сохранения (не менять после релиза)
     virtual juce::String getTypeId() const = 0;
 
@@ -35,39 +39,45 @@ public:
 
     bool isEffectEnabled() const noexcept { return enabledValue->load() > 0.5f; }
 
-    // Эффект стоит в параллельной ветке: на вход приходит чистый сигнал,
-    // выход подмешивается к основному. В bypass такой эффект молчит
+    // Эффект стоит в ветке B в режиме Blend (как параллель до v0.7): у каждой педали ветки
+    // свой вход от Split, выходы складываются. В bypass такой эффект молчит
     // (иначе он добавил бы к миксу копию чистой гитары).
     void setParallelBranch(bool isParallel) noexcept { parallelBranch.store(isParallel); }
     bool isParallelBranch() const noexcept           { return parallelBranch.load(); }
 
-    // Форма состояния:
-    //  normal            - как есть (для сохранения и загрузки)
-    //  canonical         - для сравнения пресетов: значения округлены, снапшот B пишется,
-    //                      только если отличается от A. Активен A
-    //  canonicalSwapped  - то же, но сейчас активен B (A лежит в неактивном снапшоте)
-    enum class StateForm { normal, canonical, canonicalSwapped };
-
-    // Вызываются из message thread
-    juce::ValueTree saveState(StateForm form = StateForm::normal);
-    void loadState(const juce::ValueTree& state);
-
-    // --- Snapshots A/B (message thread)
-    // Эффект помнит значения параметров второго (неактивного) снапшота.
-    // Нормированные значения 0..1 по id параметра
+    // --- Сцены (вкладки пресета, message thread)
+    // Живые значения параметров - активная сцена. Для остальных эффект помнит
+    // нормированные значения 0..1 по id параметра. Нет значений у сцены - при переходе
+    // на неё она становится копией текущей (звук не меняется)
+    static constexpr int numScenes = 4;
     using ParameterValues = std::map<juce::String, float>;
+
+    // Форма состояния:
+    //  normal    - как есть (для сохранения и загрузки): живые значения + <SCENE index=..> остальных
+    //  canonical - для сравнения пресетов: основные значения = сцена 1, значения округлены,
+    //              остальные сцены пишутся, только если отличаются от сцены 1
+    enum class StateForm { normal, canonical };
+
+    juce::ValueTree saveState(StateForm form = StateForm::normal);
+
+    // liveScene - какая сцена активна в загружаемом состоянии (атрибут цепочки).
+    // Старый <SNAPSHOT> (A/B до v0.7) - "другой" снапшот: сцена 2 при активной 1 и наоборот
+    void loadState(const juce::ValueTree& state, int liveScene = 0);
 
     ParameterValues captureParameters() const;
     void applyParameters(const ParameterValues& values);
 
-    // Текущие значения <-> неактивный снапшот. Если второго снапшота ещё нет,
-    // он создаётся копией текущего (звук не меняется)
-    void swapSnapshot();
+    int  getLiveScene() const noexcept { return liveScene; }
+    void selectScene(int scene);
 
-    // Неактивный снапшот = копия текущих значений
-    void copyToOtherSnapshot()           { otherSnapshot = captureParameters(); }
-    void clearOtherSnapshot() noexcept   { otherSnapshot.reset(); }
-    bool hasOtherSnapshot() const noexcept { return otherSnapshot.has_value(); }
+    // Значения сцены: активной - живые, нет значений - nullopt
+    std::optional<ParameterValues> getSceneValues(int scene) const;
+
+    // Сцена target = копия текущих значений
+    void copyLiveToScene(int target);
+    void clearScenes() noexcept;
+    bool hasScenes() const noexcept;           // есть значения хоть у одной неактивной сцены
+    bool sceneDiffers(int scene, const juce::String& parameterId) const;   // отличается ли от сцены 1
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -114,7 +124,8 @@ private:
     static constexpr double bypassFadeSeconds = 0.015;
 
     juce::AudioProcessorValueTreeState parameters;
-    std::optional<ParameterValues> otherSnapshot;
+    std::array<std::optional<ParameterValues>, numScenes> scenes;   // слот активной сцены не используется
+    int liveScene = 0;
 
     // Значение параметра текстом в единицах, с привязкой к шагу ручки (для каноничной формы)
     juce::String canonicalText(const juce::String& parameterId, float normalisedValue) const;

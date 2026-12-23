@@ -216,8 +216,8 @@ EditHistory::Result EditHistory::apply(const State& target, const State& current
     if (target.canonical != nullptr && current.canonical != nullptr)
         result.what = describeDifference(*current.canonical, *target.canonical);
 
-    // Undo не переключает A/B: слушаем тот же снапшот, что и до него
-    const int active = engine.getActiveSnapshot();
+    // Undo не переключает сцену: слушаем ту же, что и до него
+    const int active = engine.getActiveScene();
 
     if (ignored != nullptr)
     {
@@ -230,8 +230,8 @@ EditHistory::Result EditHistory::apply(const State& target, const State& current
         result.apply = engine.applyRackState(*target.full);
     }
 
-    if (result.done() && engine.getActiveSnapshot() != active)
-        engine.selectSnapshot(active);
+    if (result.done() && engine.getActiveScene() != active)
+        engine.selectScene(active);
 
     return result;
 }

@@ -38,6 +38,9 @@ public:
     // userDirectory: папка user-пресетов (пусто = getPresetDirectory(); другое - для тестов)
     explicit PresetManager(AudioEngine& engineToUse, juce::File userDirectory = {});
 
+    // XML заводского пресета (формат цепочки до v0.7 - движок переводит его при загрузке)
+    std::unique_ptr<juce::XmlElement> createFactoryXml(const juce::String& name) const;
+
     static juce::File getPresetDirectory();
     const juce::File& getUserDirectory() const noexcept { return userDirectory; }
 
@@ -134,7 +137,6 @@ public:
 
 private:
     std::unique_ptr<juce::XmlElement> loadPresetXml(const Preset& preset) const;
-    std::unique_ptr<juce::XmlElement> createFactoryXml(const juce::String& name) const;
     std::unique_ptr<juce::XmlElement> createMasterParams(
         const std::vector<std::pair<const char*, float>>& overrides) const;
     void applyFallbackImpulse(const juce::File& impulse);

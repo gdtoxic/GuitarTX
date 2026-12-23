@@ -14,6 +14,14 @@ EffectBase::EffectBase(Layout layout)
     jassert(enabledValue != nullptr);
 }
 
+EffectBase::EffectBase(Layout layout, const BusesProperties& buses)
+    : ProcessorBase(buses),
+      parameters(*this, nullptr, "PARAMS", withEnabledParameter(std::move(layout)))
+{
+    enabledValue = parameters.getRawParameterValue(enabledParameterId);
+    jassert(enabledValue != nullptr);
+}
+
 EffectBase::Layout EffectBase::withEnabledParameter(Layout layout)
 {
     layout.add(std::make_unique<juce::AudioParameterBool>(
@@ -70,7 +78,9 @@ std::atomic<float>& EffectBase::getParameterValue(const juce::String& parameterI
 //==============================================================================
 namespace
 {
-    const juce::Identifier snapshotTag { "SNAPSHOT" };
+    const juce::Identifier sceneTag    { "SCENE" };
+    const juce::Identifier legacyTag   { "SNAPSHOT" };   // A/B до v0.7
+    const juce::Identifier indexAttr   { "index" };
     const juce::Identifier idAttr      { "id" };
     const juce::Identifier valueAttr   { "value" };
 }
@@ -94,70 +104,101 @@ juce::ValueTree EffectBase::saveState(StateForm form)
 
     if (form == StateForm::normal)
     {
-        if (otherSnapshot.has_value())
+        for (int scene = 0; scene < numScenes; ++scene)
         {
-            juce::ValueTree snapshot(snapshotTag);
+            if (scene == liveScene || ! scenes[(size_t) scene].has_value())
+                continue;
 
-            for (const auto& [id, value] : *otherSnapshot)
-                snapshot.setProperty(juce::Identifier(id), (double) value, nullptr);
+            juce::ValueTree values(sceneTag);
+            values.setProperty(indexAttr, scene, nullptr);
 
-            state.appendChild(snapshot, nullptr);
+            for (const auto& [id, value] : *scenes[(size_t) scene])
+                values.setProperty(juce::Identifier(id), (double) value, nullptr);
+
+            state.appendChild(values, nullptr);
         }
 
         return state;
     }
 
-    // Каноничная форма: A - основные значения, B - снапшот (если отличается).
+    // Каноничная форма: основные значения - сцена 1, остальные - если отличаются.
     // Значения - текстом с привязкой к шагу: float-шум после переключений не считается правкой
-    const auto live = captureParameters();
-    const bool swapped = form == StateForm::canonicalSwapped && otherSnapshot.has_value();
-    const auto& a = swapped ? *otherSnapshot : live;
-    const ParameterValues* b = otherSnapshot.has_value() ? (swapped ? &live : &*otherSnapshot) : nullptr;
+    const auto first = getSceneValues(0).value_or(captureParameters());
 
-    for (const auto& [id, value] : a)
+    for (const auto& [id, value] : first)
         if (auto child = state.getChildWithProperty(idAttr, id); child.isValid())
             child.setProperty(valueAttr, canonicalText(id, value), nullptr);
 
-    if (b != nullptr)
+    for (int scene = 1; scene < numScenes; ++scene)
     {
-        juce::ValueTree snapshot(snapshotTag);
+        const auto values = getSceneValues(scene);
+
+        if (! values.has_value())
+            continue;
+
+        juce::ValueTree tree(sceneTag);
+        tree.setProperty(indexAttr, scene, nullptr);
         bool differs = false;
 
-        for (const auto& [id, value] : *b)
+        for (const auto& [id, value] : *values)
         {
             const auto text = canonicalText(id, value);
-            const auto it   = a.find(id);
-            differs = differs || it == a.end() || canonicalText(id, it->second) != text;
-            snapshot.setProperty(juce::Identifier(id), text, nullptr);
+            const auto it   = first.find(id);
+            differs = differs || it == first.end() || canonicalText(id, it->second) != text;
+            tree.setProperty(juce::Identifier(id), text, nullptr);
         }
 
         if (differs)
-            state.appendChild(snapshot, nullptr);
+            state.appendChild(tree, nullptr);
     }
 
     return state;
 }
 
-void EffectBase::loadState(const juce::ValueTree& state)
+void EffectBase::loadState(const juce::ValueTree& state, int newLiveScene)
 {
     if (! state.hasType(parameters.state.getType()))
         return;
 
     auto copy = state.createCopy();
-    otherSnapshot.reset();
+    clearScenes();
+    liveScene = juce::jlimit(0, numScenes - 1, newLiveScene);
 
-    if (auto snapshot = copy.getChildWithName(snapshotTag); snapshot.isValid())
+    auto readValues = [](const juce::ValueTree& tree)
     {
         ParameterValues values;
 
-        for (int i = 0; i < snapshot.getNumProperties(); ++i)
+        for (int i = 0; i < tree.getNumProperties(); ++i)
         {
-            const auto name = snapshot.getPropertyName(i);
-            values[name.toString()] = juce::jlimit(0.0f, 1.0f, (float) (double) snapshot.getProperty(name));
+            const auto name = tree.getPropertyName(i);
+
+            if (name != indexAttr)
+                values[name.toString()] = juce::jlimit(0.0f, 1.0f, (float) (double) tree.getProperty(name));
         }
 
-        otherSnapshot = std::move(values);
-        copy.removeChild(snapshot, nullptr);
+        return values;
+    };
+
+    for (int i = copy.getNumChildren(); --i >= 0;)
+    {
+        auto child = copy.getChild(i);
+
+        if (child.hasType(sceneTag))
+        {
+            const int scene = (int) child.getProperty(indexAttr, -1);
+
+            if (juce::isPositiveAndBelow(scene, numScenes) && scene != liveScene)
+                scenes[(size_t) scene] = readValues(child);
+
+            copy.removeChild(child, nullptr);
+        }
+        else if (child.hasType(legacyTag))
+        {
+            // Снапшот A/B: в файле лежит неактивный из двух
+            const int scene = liveScene == 1 ? 0 : 1;
+            scenes[(size_t) scene] = readValues(child);
+            copy.removeChild(child, nullptr);
+        }
     }
 
     parameters.replaceState(copy);
@@ -185,21 +226,76 @@ void EffectBase::applyParameters(const ParameterValues& values)
         if (ranged == nullptr)
             continue;
 
-        // Параметры, которых не было при сохранении снапшота (новая версия), не трогаем
+        // Параметры, которых не было при сохранении сцены (новая версия), не трогаем
         if (const auto it = values.find(ranged->getParameterID()); it != values.end())
             if (std::abs(ranged->getValue() - it->second) > 1.0e-6f)
                 ranged->setValueNotifyingHost(it->second);
     }
 }
 
-void EffectBase::swapSnapshot()
+void EffectBase::selectScene(int scene)
 {
+    scene = juce::jlimit(0, numScenes - 1, scene);
+
+    if (scene == liveScene)
+        return;
+
     auto live = captureParameters();
 
-    if (otherSnapshot.has_value())
-        applyParameters(*otherSnapshot);
+    // У сцены нет своих значений - остаётся текущий звук (сцена становится его копией)
+    if (const auto& target = scenes[(size_t) scene]; target.has_value())
+        applyParameters(*target);
 
-    otherSnapshot = std::move(live);
+    scenes[(size_t) liveScene] = std::move(live);
+    scenes[(size_t) scene].reset();
+    liveScene = scene;
+}
+
+std::optional<EffectBase::ParameterValues> EffectBase::getSceneValues(int scene) const
+{
+    if (! juce::isPositiveAndBelow(scene, numScenes))
+        return std::nullopt;
+
+    if (scene == liveScene)
+        return captureParameters();
+
+    return scenes[(size_t) scene];
+}
+
+void EffectBase::copyLiveToScene(int target)
+{
+    if (juce::isPositiveAndBelow(target, numScenes) && target != liveScene)
+        scenes[(size_t) target] = captureParameters();
+}
+
+void EffectBase::clearScenes() noexcept
+{
+    for (auto& scene : scenes)
+        scene.reset();
+}
+
+bool EffectBase::hasScenes() const noexcept
+{
+    for (int scene = 0; scene < numScenes; ++scene)
+        if (scene != liveScene && scenes[(size_t) scene].has_value())
+            return true;
+
+    return false;
+}
+
+bool EffectBase::sceneDiffers(int scene, const juce::String& parameterId) const
+{
+    const auto values = getSceneValues(scene);
+    const auto first  = getSceneValues(0);
+
+    if (! values.has_value() || ! first.has_value())
+        return false;
+
+    const auto a = values->find(parameterId);
+    const auto b = first->find(parameterId);
+
+    return a != values->end() && b != first->end()
+        && canonicalText(parameterId, a->second) != canonicalText(parameterId, b->second);
 }
 
 void EffectBase::getStateInformation(juce::MemoryBlock& destData)
@@ -211,7 +307,7 @@ void EffectBase::getStateInformation(juce::MemoryBlock& destData)
 void EffectBase::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        loadState(juce::ValueTree::fromXml(*xml));
+        loadState(juce::ValueTree::fromXml(*xml), liveScene);
 }
 
 //==============================================================================

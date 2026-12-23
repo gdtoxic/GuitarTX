@@ -2,6 +2,45 @@
 
 All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.7.0] - 2026-12-23
+
+Visual signal route with split / merge anywhere, 4 scenes per preset, pedals as pictures, effect library for beginners.
+
+### Added
+- **Route with Split / Merge**: the chain is now Serial → **Split** → path **A** | path **B** → **Merge** → Serial.
+  The split and merge points can sit anywhere in the chain, and each path holds any number of pedals.
+  - **Split** modes: **Y (both)** — both paths get the same signal; **Crossover** — lows to path B, highs to path A
+    (frequency 60–3000 Hz, Linkwitz-Riley, flat sum).
+  - **Merge**: level, pan and mute for each path.
+  - Path B can be **Serial** (its own chain) or **Blend** (each pedal taps the split and is mixed in — the old
+    parallel lane).
+- **4 scenes per preset** (tabs above the route, like snapshots in hardware processors): each scene keeps pedal
+  On/Off, all knobs, path levels / pans and Master. Pedals and their order are shared. Switching is instant, without
+  rebuilding the chain. Right-click a tab: copy to another scene, rename. A dot on a knob label shows a value that
+  differs from Scene 1. MIDI: **Scene 1–4** and **Next scene** (MIDI window → SCENES).
+- **Pedals as pictures**: category colours, mini-knobs, LED, name plate, status line, footswitch (click = On/Off),
+  cabinet with a grille; split and merge are diamonds.
+- **Visual route editor** (replaces the old list): drag pedals between Serial / A / B rows, drag the split and merge
+  diamonds, **+** on any wire adds a pedal there (including "Split the signal here"), click a pedal for its
+  parameters, right-click menus (duplicate, remove, MIDI footswitch, path B mode, remove split), horizontal scroll
+  for long chains.
+- **Effect library** (Library button): a card per effect with a short description and where to put it, search,
+  click to add after the selected pedal or drag onto a wire; soft tips about the current chain (e.g. reverb before
+  the drive); route templates **Basic rig**, **Wet / Dry**, **Low / High split**, **Dual amp (stereo)**.
+
+### Changed
+- Presets format v3. Old presets and DAW projects load as before: the old parallel lane becomes a split at the start
+  of the chain with path B in Blend mode; snapshots A/B become scenes 1 and 2. All 120 factory presets sound the same
+  (checked by a test, max difference 1.2e-7).
+- Undo / Redo, Compare, MIDI and the VST3 plugin work with routes and scenes. The MIDI "Snapshot A/B" action now
+  toggles Scene 1 / 2.
+- Header A/B buttons are replaced by the scene tabs.
+
+### Tests
+- Split / Merge: Y sum, crossover flatness, path level and pan; route engine (placement, moving the split / merge,
+  Path B modes); scenes (switching, copying, legacy snapshots); migration of all factory presets; loudness of all
+  presets.
+
 ## [0.6.0] - 2026-12-20
 
 VST3 plugin, own WAV in the looper, recording from the loop start, new Drums and Looper windows.

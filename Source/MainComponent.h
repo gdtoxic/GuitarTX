@@ -9,7 +9,8 @@
 #include "LevelMeter.h"
 #include "PresetBar.h"
 #include "PresetManager.h"
-#include "RackComponent.h"
+#include "RouteCanvas.h"
+#include "EffectLibrary.h"
 #include "TunerComponent.h"
 #include "MidiController.h"
 #include "MidiWindow.h"
@@ -66,7 +67,7 @@ private:
     void migrateLegacyState(const juce::XmlElement& legacy);
     void showPanelFor(EffectBase* effect);
     void onPresetLoaded();
-    void onRackSelection(RackComponent& source, EffectBase* effect);
+    void onRouteSelection(EffectBase* effect);
     void refreshRacks();
     void showMaster();
     void updateMasterButton();
@@ -122,11 +123,11 @@ private:
     void updateHistoryButtons();
     bool handleShortcut(const juce::KeyPress& key);
 
-    // Snapshots A/B
-    void setupSnapshots();
-    void selectSnapshot(int index);
-    void showSnapshotMenu(int index);
-    void updateSnapshotButtons();
+    // Сцены (вкладки пресета)
+    void setupScenes();
+    void selectScene(int index);
+    void showSceneMenu(int index);
+    void updateSceneButtons();
 
     void setupKnob(juce::Slider& knob, juce::Label& label, const juce::String& name);
 
@@ -148,7 +149,6 @@ private:
 
     AppLogo logo;
     juce::Label hintLabel;
-    juce::Label mainLaneLabel, parallelLaneLabel;
     IconButton audioSettingsButton { "Audio settings: interface, sample rate, buffer", Icons::Id::settings };
     IconButton tunerButton { "Tuner (Esc to close)", Icons::Id::tuner };
     IconButton midiButton  { "MIDI: pedals, footswitches, program change", Icons::Id::midi };
@@ -178,7 +178,7 @@ private:
         bool rightClick = false;
     };
 
-    std::array<RightClickButton, 2> snapshotButtons;
+
 
     IconButton undoButton    { "Undo (Ctrl+Z)", Icons::Id::undo };
     IconButton redoButton    { "Redo (Ctrl+Y)", Icons::Id::redo };
@@ -233,8 +233,18 @@ private:
     ShortcutListener shortcuts;
     juce::Component::SafePointer<juce::Component> shortcutTarget;
 
-    RackComponent mainRack     { audioEngine, AudioEngine::Lane::main };
-    RackComponent parallelRack { audioEngine, AudioEngine::Lane::parallel };
+    // Педалборд: схема маршрута (прокрутка по горизонтали) и вкладки сцен над ней
+    RouteCanvas routeCanvas { audioEngine };
+    juce::Viewport routeViewport;
+    SceneTabs sceneTabs { audioEngine };
+
+    // Библиотека эффектов справа поверх педалборда; "+" при открытой библиотеке выбирает место
+    EffectLibrary library { audioEngine };
+    juce::TextButton libraryButton { "Library" };
+    std::optional<RouteCanvas::Slot> libraryTarget;
+    void setLibraryVisible(bool shouldBeVisible);
+    void addFromLibrary(const juce::String& typeId);
+    void applyRouteTemplate(EffectLibrary::Template preset);
     std::unique_ptr<EffectPanel> panel;
     juce::Viewport panelViewport;   // прокрутка, если панель выше свободного места
 

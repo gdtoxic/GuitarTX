@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "EffectRegistry.h"
 #include "PitchDetector.h"
 #include "NoiseGateProcessor.h"
 #include "OverdriveProcessor.h"
@@ -47,20 +48,11 @@ MainComponent::MainComponent(bool asPlugin)
 
     tuner.onCloseRequested = [this] { setTunerVisible(false); };
 
-    hintLabel.setText("drag to reorder  |  right-click to remove  |  + to add",
+    hintLabel.setText("drag pedals and diamonds  |  + to add  |  right-click: options",
                       juce::dontSendNotification);
     hintLabel.setJustificationType(juce::Justification::centredRight);
     hintLabel.setFont(juce::FontOptions(12.0f));
 
-    mainLaneLabel.setText("MAIN CHAIN", juce::dontSendNotification);
-    mainLaneLabel.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-    mainLaneLabel.setColour(juce::Label::textColourId, juce::Colour::fromRGB(255, 140, 80));
-    addAndMakeVisible(mainLaneLabel);
-
-    parallelLaneLabel.setText("PARALLEL  -  clean input, mixed into output", juce::dontSendNotification);
-    parallelLaneLabel.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-    parallelLaneLabel.setColour(juce::Label::textColourId, juce::Colour::fromRGB(120, 150, 230));
-    addAndMakeVisible(parallelLaneLabel);
     hintLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
     addAndMakeVisible(hintLabel);
 
@@ -81,7 +73,7 @@ MainComponent::MainComponent(bool asPlugin)
         if (! pluginMode)
             applyInterfaceScale((float) ui->getDoubleAttribute("scale", 1.0));
 
-        RackComponent::setPickerAlphabetical(ui->getStringAttribute("pedalSort") == "az");
+        RouteCanvas::setPickerAlphabetical(ui->getStringAttribute("pedalSort") == "az");
     }
 
     // Педалборд, gain'ы и текущий пресет
@@ -123,13 +115,39 @@ MainComponent::MainComponent(bool asPlugin)
     presetBar.updateDisplay();
     addAndMakeVisible(presetBar);
 
-    for (auto* lane : { &mainRack, &parallelRack })
+    routeCanvas.onSelectionChanged  = [this](EffectBase* effect) { onRouteSelection(effect); };
+    routeCanvas.onRackChanged       = [this] { saveStateIfChanged(); };
+    routeCanvas.onPickerSortChanged = [this] { saveUiSettings(); };
+    routeCanvas.onPedalMidiMenu     = [this](EffectBase& effect, juce::Component& target) { showMidiMenu(effect, {}, target); };
+
+    routeViewport.setViewedComponent(&routeCanvas, false);
+    routeViewport.setScrollBarsShown(false, true);
+    routeViewport.setScrollBarThickness(8);
+    addAndMakeVisible(routeViewport);
+
+    routeCanvas.onAddRequested = [this](const RouteCanvas::Slot& slot)
     {
-        lane->onSelectionChanged = [this, lane](EffectBase* effect) { onRackSelection(*lane, effect); };
-        lane->onRackChanged      = [this] { saveStateIfChanged(); };
-        lane->onPickerSortChanged = [this] { saveUiSettings(); };
-        addAndMakeVisible(*lane);
-    }
+        if (! library.isVisible())
+            return false;
+
+        libraryTarget = slot;
+        library.setTargetText(routeCanvas.describeSlot(slot));
+        return true;
+    };
+
+    library.onAdd      = [this](const juce::String& typeId) { addFromLibrary(typeId); };
+    library.onTemplate = [this](EffectLibrary::Template preset) { applyRouteTemplate(preset); };
+    library.onClose    = [this] { setLibraryVisible(false); };
+    addChildComponent(library);
+
+    libraryButton.setTooltip("Effect library: what each pedal does, where to put it, route templates and tips");
+    libraryButton.setClickingTogglesState(false);
+    libraryButton.onClick = [this] { setLibraryVisible(! library.isVisible()); };
+    addAndMakeVisible(libraryButton);
+
+    sceneTabs.onSelect = [this](int scene) { selectScene(scene); };
+    sceneTabs.onMenu   = [this](int scene, juce::Component&) { showSceneMenu(scene); };
+    addAndMakeVisible(sceneTabs);
 
     refreshRacks();
 
@@ -145,7 +163,7 @@ MainComponent::MainComponent(bool asPlugin)
     setupSampler();
     setupDrums();
     setupLooper();
-    setupSnapshots();
+    setupScenes();
     setupHistory();
     setupHeader();
 
@@ -360,7 +378,7 @@ void MainComponent::showPanelFor(EffectBase* effect)
 
     updateMasterButton();
     updateRecordButton();
-    updateSnapshotButtons();
+    updateSceneButtons();
     resized();
 }
 
@@ -369,8 +387,7 @@ void MainComponent::showMaster()
     {
         // Снимаем выбор с педалей, не трогая панель через их колбэки
         const juce::ScopedValueSetter<bool> guard(changingSelection, true);
-        mainRack.setSelectedEffect(nullptr);
-        parallelRack.setSelectedEffect(nullptr);
+        routeCanvas.setSelectedEffect(nullptr);
     }
 
     showPanelFor(&audioEngine.getMaster());
@@ -447,8 +464,18 @@ void MainComponent::setupMidi()
     midi.onToggleRecord  = [this] { toggleRecording(); };
     midi.onToggleSnapshot = [this]
     {
-        selectSnapshot(1 - audioEngine.getActiveSnapshot());
-        showTransientStatus(juce::String("MIDI: snapshot ") + (audioEngine.getActiveSnapshot() == 0 ? "A" : "B"), 2.0);
+        selectScene(audioEngine.getActiveScene() == 0 ? 1 : 0);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(audioEngine.getActiveScene()), 2.0);
+    };
+    midi.onSelectScene = [this](int scene)
+    {
+        selectScene(scene);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(scene), 2.0);
+    };
+    midi.onNextScene = [this]
+    {
+        selectScene((audioEngine.getActiveScene() + 1) % AudioEngine::numScenes);
+        showTransientStatus("MIDI: " + audioEngine.getSceneName(audioEngine.getActiveScene()), 2.0);
     };
     midi.onToggleDrums = [this] { toggleDrums(); };
     midi.onListen      = [this] { drumAssistant.toggleListen(); };
@@ -463,8 +490,8 @@ void MainComponent::setupMidi()
         switch (kind)
         {
             case K::snapshot:
-                selectSnapshot(down ? 1 : 0);
-                showTransientStatus(juce::String("MIDI: snapshot ") + (down ? "B (hold)" : "A"), 2.0);
+                selectScene(down ? 1 : 0);
+                showTransientStatus("MIDI: " + audioEngine.getSceneName(down ? 1 : 0) + (down ? " (hold)" : ""), 2.0);
                 break;
 
             case K::tuner:
@@ -535,6 +562,11 @@ void MainComponent::setupMidi()
             case MidiController::Kind::listen:
             case MidiController::Kind::looper:
             case MidiController::Kind::sampler:
+            case MidiController::Kind::sceneNext:
+            case MidiController::Kind::scene1:
+            case MidiController::Kind::scene2:
+            case MidiController::Kind::scene3:
+            case MidiController::Kind::scene4:
                 break;
         }
     };
@@ -842,9 +874,6 @@ void MainComponent::setupHeader()
     stage.onDrumsToggle = [this] { toggleDrums(); };
     stage.onDrumsOpen   = [this] { toggleWindow(drumWindow.get(), [this] { showDrumWindow(); }); };
 
-    // A / B - один переключатель из двух половин
-    snapshotButtons[0].setConnectedEdges(juce::Button::ConnectedOnRight);
-    snapshotButtons[1].setConnectedEdges(juce::Button::ConnectedOnLeft);
 
     updateRecordButton();
     updateDrumButtons();
@@ -1078,71 +1107,84 @@ void MainComponent::updateRecordButton()
 }
 
 //==============================================================================
-// Snapshots A/B
-void MainComponent::setupSnapshots()
+// Сцены (вкладки пресета)
+void MainComponent::setupScenes()
 {
-    for (int i = 0; i < 2; ++i)
-    {
-        auto& button = snapshotButtons[(size_t) i];
-        button.setButtonText(i == 0 ? "A" : "B");
-        button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f3a3c));
-        button.setColour(juce::TextButton::textColourOnId, GuitarTXLookAndFeel::background);
-        button.setTooltip("Snapshot " + button.getButtonText()
-                          + ": another set of knob values and On/Off for the same chain. Right-click: copy");
-        button.setColour(juce::TextButton::buttonOnColourId, GuitarTXLookAndFeel::accent);
-        button.onClick      = [this, i] { selectSnapshot(i); };
-        button.onRightClick = [this, i] { showSnapshotMenu(i); };
-        addAndMakeVisible(button);
-    }
-
-    updateSnapshotButtons();
+    sceneTabs.setTooltip("Scenes: 4 sets of knob values and On/Off for the same route, switch instantly. "
+                         "Dot - the scene has its own values. Right-click: copy, rename");
+    updateSceneButtons();
 }
 
-void MainComponent::selectSnapshot(int index)
+void MainComponent::selectScene(int index)
 {
-    audioEngine.selectSnapshot(index);
-    updateSnapshotButtons();
+    audioEngine.selectScene(index);
+    updateSceneButtons();
 }
 
-void MainComponent::showSnapshotMenu(int index)
+void MainComponent::showSceneMenu(int index)
 {
-    const int active = audioEngine.getActiveSnapshot();
-    const auto activeName = juce::String(active == 0 ? "A" : "B");
-    const auto otherName  = juce::String(active == 0 ? "B" : "A");
+    const int active = audioEngine.getActiveScene();
+
+    juce::PopupMenu copyMenu;
+
+    for (int i = 0; i < AudioEngine::numScenes; ++i)
+        if (i != active)
+            copyMenu.addItem(10 + i, audioEngine.getSceneName(i));
 
     juce::PopupMenu menu;
-    menu.addSectionHeader("Snapshots");
-    menu.addItem(1, "Copy " + activeName + " to " + otherName);
+    menu.addSectionHeader(audioEngine.getSceneName(index));
 
     if (index != active)
-        menu.addItem(2, "Switch to " + otherName);
+        menu.addItem(1, "Switch to " + audioEngine.getSceneName(index));
+
+    menu.addSubMenu("Copy " + audioEngine.getSceneName(active) + " to", copyMenu);
+    menu.addItem(2, "Rename " + audioEngine.getSceneName(index) + "...");
 
     juce::Component::SafePointer<MainComponent> safeThis(this);
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&snapshotButtons[(size_t) index]),
-                       [safeThis, activeName, otherName](int result)
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(sceneTabs.localAreaToGlobal(sceneTabs.getTabBounds(index))),
+                       [safeThis, index](int result)
                        {
-                           if (safeThis == nullptr)
+                           if (safeThis == nullptr || result == 0)
                                return;
+
+                           auto& engine = safeThis->audioEngine;
 
                            if (result == 1)
                            {
-                               safeThis->audioEngine.copySnapshotToOther();
-                               safeThis->showTransientStatus("Snapshot " + activeName + " copied to " + otherName, 3.0);
+                               safeThis->selectScene(index);
                            }
                            else if (result == 2)
                            {
-                               safeThis->selectSnapshot(1 - safeThis->audioEngine.getActiveSnapshot());
+                               auto dialog = std::make_shared<juce::AlertWindow>("Rename scene", "Scene name:",
+                                                                                 juce::MessageBoxIconType::NoIcon);
+                               dialog->addTextEditor("name", engine.getSceneName(index));
+                               dialog->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                               dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                               dialog->enterModalState(true, juce::ModalCallbackFunction::create([safeThis, dialog, index](int ok)
+                               {
+                                   if (safeThis == nullptr || ok != 1)
+                                       return;
+
+                                   const auto name = dialog->getTextEditorContents("name").trim();
+                                   safeThis->audioEngine.setSceneName(index, name == "Scene " + juce::String(index + 1) ? juce::String() : name);
+                                   safeThis->updateSceneButtons();
+                               }));
+                           }
+                           else if (result >= 10)
+                           {
+                               const int target = result - 10;
+                               engine.copySceneTo(target);
+                               safeThis->updateSceneButtons();
+                               safeThis->showTransientStatus(engine.getSceneName(engine.getActiveScene()) + " copied to "
+                                                             + engine.getSceneName(target), 3.0);
                            }
                        });
 }
 
-void MainComponent::updateSnapshotButtons()
+void MainComponent::updateSceneButtons()
 {
-    const int active = audioEngine.getActiveSnapshot();
-
-    for (int i = 0; i < 2; ++i)
-        snapshotButtons[(size_t) i].setToggleState(i == active, juce::dontSendNotification);
+    sceneTabs.repaint();
 }
 
 //==============================================================================
@@ -1259,18 +1301,14 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
     // Что выбрано: после перестройки цепочки выбираем ту же позицию
     auto lane = AudioEngine::Lane::main;
     int index = -1;
+    auto* selectedEffect = routeCanvas.getSelectedEffect();
+    const bool splitShown = selectedEffect == &audioEngine.getSplitProcessor();
+    const bool mergeShown = selectedEffect == &audioEngine.getMergeProcessor();
 
-    if (auto* effect = mainRack.getSelectedEffect())
-    {
-        index = audioEngine.indexOf(effect, AudioEngine::Lane::main);
-    }
-    else if (auto* parallelEffect = parallelRack.getSelectedEffect())
-    {
-        lane  = AudioEngine::Lane::parallel;
-        index = audioEngine.indexOf(parallelEffect, AudioEngine::Lane::parallel);
-    }
+    if (selectedEffect != nullptr && ! splitShown && ! mergeShown)
+        audioEngine.locate(selectedEffect, lane, index);
 
-    const bool masterShown = panel != nullptr && index < 0;
+    const bool masterShown = panel != nullptr && index < 0 && ! splitShown && ! mergeShown;
 
     const auto result = action();
 
@@ -1285,16 +1323,19 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
         // Педали пересозданы: новые плитки, выбор - на ту же позицию (или ближайшую)
         {
             const juce::ScopedValueSetter<bool> guard(changingSelection, true);
-            mainRack.setSelectedEffect(nullptr);
-            parallelRack.setSelectedEffect(nullptr);
+            routeCanvas.setSelectedEffect(nullptr);
         }
 
-        mainRack.refresh();
-        parallelRack.refresh();
+        routeCanvas.refresh();
 
         if (masterShown)
         {
             showMaster();
+        }
+        else if ((splitShown || mergeShown) && audioEngine.isSplit())
+        {
+            routeCanvas.setSelectedEffect(splitShown ? static_cast<EffectBase*>(&audioEngine.getSplitProcessor())
+                                                     : static_cast<EffectBase*>(&audioEngine.getMergeProcessor()));
         }
         else
         {
@@ -1303,11 +1344,11 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
 
             if (effect == nullptr)
             {
-                lane   = AudioEngine::Lane::main;
-                effect = audioEngine.getEffect(0, lane);
+                const auto all = audioEngine.getAllEffects();
+                effect = all.empty() ? nullptr : all.front();
             }
 
-            (lane == AudioEngine::Lane::main ? mainRack : parallelRack).setSelectedEffect(effect);
+            routeCanvas.setSelectedEffect(effect);
 
             if (effect == nullptr)
                 showPanelFor(nullptr);
@@ -1318,14 +1359,15 @@ void MainComponent::runHistoryAction(const std::function<EditHistory::Result()>&
         // Те же педали: панель пересоздаём - у неё могут быть не только ручки (имя IR и т.п.)
         if (masterShown)
             showPanelFor(&audioEngine.getMaster());
+        else if (splitShown || mergeShown)
+            showPanelFor(selectedEffect);
         else if (index >= 0)
             showPanelFor(audioEngine.getEffect(index, lane));
 
-        mainRack.repaint();
-        parallelRack.repaint();
+        routeCanvas.repaint();
     }
 
-    updateSnapshotButtons();
+    updateSceneButtons();
     presetBar.updateDisplay();
     updateHistoryButtons();
     saveStateIfChanged();
@@ -1488,26 +1530,100 @@ void MainComponent::onPresetLoaded()
 
 void MainComponent::refreshRacks()
 {
-    mainRack.setSelectedEffect(nullptr);
-    parallelRack.setSelectedEffect(nullptr);
+    routeCanvas.setSelectedEffect(nullptr);
+    routeCanvas.refresh();
+    resized();
 
-    mainRack.refresh();
-    parallelRack.refresh();
-
-    mainRack.setSelectedEffect(audioEngine.getEffect(0, AudioEngine::Lane::main));
+    const auto all = audioEngine.getAllEffects();
+    routeCanvas.setSelectedEffect(all.empty() ? nullptr : all.front());
 }
 
-void MainComponent::onRackSelection(RackComponent& source, EffectBase* effect)
+void MainComponent::setLibraryVisible(bool shouldBeVisible)
+{
+    libraryTarget.reset();
+    library.setTargetText({});
+    library.setVisible(shouldBeVisible);
+    libraryButton.setToggleState(shouldBeVisible, juce::dontSendNotification);
+
+    if (shouldBeVisible)
+        library.toFront(false);
+
+    resized();
+}
+
+void MainComponent::addFromLibrary(const juce::String& typeId)
+{
+    using L = AudioEngine::Lane;
+    RouteCanvas::Slot slot;
+
+    if (libraryTarget.has_value())
+    {
+        slot = *libraryTarget;
+    }
+    else
+    {
+        // После выбранной педали, иначе - в конец цепочки до деления
+        L lane = L::main;
+        int index = -1;
+
+        if (auto* effect = routeCanvas.getSelectedEffect(); effect != nullptr && audioEngine.locate(effect, lane, index))
+            slot = { lane, index + 1, {} };
+        else
+            slot = { L::main, audioEngine.getNumEffects(L::main), {} };
+
+        // Sub 808 - только в ветку: без деления создаём его (B в режиме Blend, как раньше параллель)
+        if (EffectRegistry::isParallelOnly(typeId) && slot.lane != L::pathA && slot.lane != L::pathB)
+        {
+            if (! audioEngine.isSplit())
+            {
+                audioEngine.setSplit(true);
+                audioEngine.setPathBMode(AudioEngine::PathBMode::blend);
+            }
+
+            slot = { L::pathB, audioEngine.getNumEffects(L::pathB), {} };
+        }
+    }
+
+    libraryTarget.reset();
+    library.setTargetText({});
+
+    if (routeCanvas.addEffectAt(typeId, slot))
+        saveStateIfChanged();
+}
+
+void MainComponent::applyRouteTemplate(EffectLibrary::Template preset)
+{
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+
+    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+                                     .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                                     .withTitle(EffectLibrary::templateName(preset))
+                                     .withMessage("Replace the pedals of this preset with the \"" + EffectLibrary::templateName(preset)
+                                                  + "\" route? Undo brings them back.")
+                                     .withButton("Replace")
+                                     .withButton("Cancel"),
+                                 [safeThis, preset](int result)
+                                 {
+                                     if (safeThis == nullptr || result != 1)
+                                         return;
+
+                                     {
+                                         const juce::ScopedValueSetter<bool> guard(safeThis->changingSelection, true);
+                                         safeThis->routeCanvas.setSelectedEffect(nullptr);
+                                     }
+
+                                     safeThis->showPanelFor(nullptr);
+                                     EffectLibrary::applyTemplate(safeThis->audioEngine, preset);
+                                     safeThis->refreshRacks();
+                                     safeThis->saveStateIfChanged();
+                                     safeThis->showTransientStatus("Route: " + EffectLibrary::templateName(preset), 3.0);
+                                 });
+}
+
+void MainComponent::onRouteSelection(EffectBase* effect)
 {
     if (changingSelection)
         return;
-
-    // Выбрана педаль в одной дорожке - снимаем выбор в другой
-    if (effect != nullptr)
-    {
-        const juce::ScopedValueSetter<bool> guard(changingSelection, true);
-        (&source == &mainRack ? parallelRack : mainRack).setSelectedEffect(nullptr);
-    }
 
     showPanelFor(effect);
 }
@@ -1701,7 +1817,7 @@ void MainComponent::restorePluginState(const juce::XmlElement& xml)
     syncGainKnobs();
     history.reset();
     updateHistoryButtons();
-    updateSnapshotButtons();
+    updateSceneButtons();
     updateDrumButtons();
     updateMasterButton();
 
@@ -1803,7 +1919,7 @@ void MainComponent::saveUiSettings()
 {
     juce::XmlElement ui("GuitarTXUi");
     ui.setAttribute("scale", (double) interfaceScale);
-    ui.setAttribute("pedalSort", RackComponent::isPickerAlphabetical() ? "az" : "group");
+    ui.setAttribute("pedalSort", RouteCanvas::isPickerAlphabetical() ? "az" : "group");
     settings.saveXml("ui", &ui);
 }
 
@@ -2007,8 +2123,8 @@ void MainComponent::resized()
     tools.removeFromRight(6);
     tunerButton.setBounds(tools.removeFromRight(92).withSizeKeepingCentre(92, 38));
 
-    // Пресет | Undo, Redo, Compare | A/B
-    constexpr int abWidth = 2 * 36, abGap = 10;
+    // Пресет | Undo, Redo, Compare
+    constexpr int abWidth = 0, abGap = 0;
     constexpr int historyButton = 32, historyGap = 8, historyWidth = 3 * historyButton + 2 * 2;
     auto centre = header.withSizeKeepingCentre(PresetBar::preferredWidth + historyGap + historyWidth + abGap + abWidth, 42);
     presetBar.setBounds(centre.removeFromLeft(PresetBar::preferredWidth));
@@ -2022,9 +2138,6 @@ void MainComponent::resized()
             centre.removeFromLeft(2);
     }
 
-    centre.removeFromLeft(abGap);
-    snapshotButtons[0].setBounds(centre.removeFromLeft(36));
-    snapshotButtons[1].setBounds(centre.removeFromLeft(36));
 
     area.removeFromTop(10);
 
@@ -2048,22 +2161,28 @@ void MainComponent::resized()
 
     area.removeFromTop(10);
 
-    // Основная цепочка: подпись, подсказка, Master справа
-    auto mainTitle = area.removeFromTop(20);
+    // Вкладки сцен | подсказка | Library, Master справа
+    auto mainTitle = area.removeFromTop(24);
+    const int libraryTop = mainTitle.getY();
     masterButton.setBounds(mainTitle.removeFromRight(170));
+    mainTitle.removeFromRight(6);
+    libraryButton.setBounds(mainTitle.removeFromRight(80));
     mainTitle.removeFromRight(10);
-    mainLaneLabel.setBounds(mainTitle.removeFromLeft(110));
+
+    // Библиотека - справа поверх педалборда и панели параметров
+    if (library.isVisible())
+        library.setBounds(getWidth() - 20 - 330, libraryTop + 28, 330, statusRow.getY() - 8 - (libraryTop + 28));
+    sceneTabs.setBounds(mainTitle.removeFromLeft(4 * 130));
+    mainTitle.removeFromLeft(10);
     hintLabel.setBounds(mainTitle);
-    area.removeFromTop(2);
-    mainRack.setBounds(area.removeFromTop(96));
+    area.removeFromTop(4);
 
-    area.removeFromTop(6);
+    // Схема маршрута: по высоте - два ряда педалей (ветки A и B), по ширине - с прокруткой
+    routeViewport.setBounds(area.removeFromTop(2 * RouteCanvas::pedalHeight + 26));
+    const int canvasHeight = routeViewport.getHeight() - routeViewport.getScrollBarThickness();
+    routeCanvas.setSize(juce::jmax(routeCanvas.getPreferredWidth(), routeViewport.getWidth()), canvasHeight);
 
-    // Параллельная ветка
-    parallelLaneLabel.setBounds(area.removeFromTop(18));
-    parallelRack.setBounds(area.removeFromTop(106));
-
-    area.removeFromTop(10);
+    area.removeFromTop(8);
 
     // Параметры выбранной педали: целиком, а если не помещается - с прокруткой
     if (panel != nullptr)

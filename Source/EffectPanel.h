@@ -38,6 +38,7 @@ public:
     int getPreferredHeight(int width) const;
 
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
 
 protected:
@@ -95,12 +96,14 @@ private:
 
         std::unique_ptr<RightClickable<juce::ToggleButton>> toggle;
         std::unique_ptr<juce::ButtonParameterAttachment> toggleAttachment;
+        juce::String parameterId;
     };
 
     void timerCallback() override;
 
     juce::Label titleLabel;
     juce::Label statusLabel;   // EffectBase::getStatusText(), например GR у мастера
+    juce::String lastSceneDiffers;
     std::vector<std::unique_ptr<ParameterControl>> controls;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EffectPanel)
