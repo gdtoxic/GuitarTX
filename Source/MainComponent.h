@@ -9,7 +9,7 @@
 #include "LevelMeter.h"
 #include "PresetBar.h"
 #include "PresetManager.h"
-#include "RackComponent.h"
+#include "RouteCanvas.h"
 #include "TunerComponent.h"
 #include "MidiController.h"
 #include "MidiWindow.h"
@@ -66,7 +66,7 @@ private:
     void migrateLegacyState(const juce::XmlElement& legacy);
     void showPanelFor(EffectBase* effect);
     void onPresetLoaded();
-    void onRackSelection(RackComponent& source, EffectBase* effect);
+    void onRouteSelection(EffectBase* effect);
     void refreshRacks();
     void showMaster();
     void updateMasterButton();
@@ -148,7 +148,6 @@ private:
 
     AppLogo logo;
     juce::Label hintLabel;
-    juce::Label mainLaneLabel, parallelLaneLabel;
     IconButton audioSettingsButton { "Audio settings: interface, sample rate, buffer", Icons::Id::settings };
     IconButton tunerButton { "Tuner (Esc to close)", Icons::Id::tuner };
     IconButton midiButton  { "MIDI: pedals, footswitches, program change", Icons::Id::midi };
@@ -178,7 +177,7 @@ private:
         bool rightClick = false;
     };
 
-    std::array<RightClickButton, AudioEngine::numScenes> sceneButtons;
+
 
     IconButton undoButton    { "Undo (Ctrl+Z)", Icons::Id::undo };
     IconButton redoButton    { "Redo (Ctrl+Y)", Icons::Id::redo };
@@ -233,8 +232,10 @@ private:
     ShortcutListener shortcuts;
     juce::Component::SafePointer<juce::Component> shortcutTarget;
 
-    RackComponent mainRack     { audioEngine, AudioEngine::Lane::main };
-    RackComponent parallelRack { audioEngine, AudioEngine::Lane::pathB };   // временно до холста маршрута
+    // Педалборд: схема маршрута (прокрутка по горизонтали) и вкладки сцен над ней
+    RouteCanvas routeCanvas { audioEngine };
+    juce::Viewport routeViewport;
+    SceneTabs sceneTabs { audioEngine };
     std::unique_ptr<EffectPanel> panel;
     juce::Viewport panelViewport;   // прокрутка, если панель выше свободного места
 

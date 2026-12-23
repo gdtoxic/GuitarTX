@@ -1,4 +1,5 @@
 #include "EffectPanel.h"
+#include "GuitarTXLookAndFeel.h"
 
 namespace
 {
@@ -49,6 +50,7 @@ EffectPanel::EffectPanel(EffectBase& effectToEdit)
             continue;
 
         auto control = std::make_unique<ParameterControl>();
+        control->parameterId = ranged->getParameterID();
 
         control->label.setText(ranged->getName(64), juce::dontSendNotification);
         control->label.setJustificationType(juce::Justification::centred);
@@ -108,6 +110,39 @@ void EffectPanel::timerCallback()
 
     if (statusLabel.getText() != status)
         statusLabel.setText(status, juce::dontSendNotification);
+
+    // Метки "в этой сцене значение своё" - перерисовка при изменении
+    juce::String differs(effect.getLiveScene());
+
+    if (effect.getLiveScene() != 0)
+        for (auto& control : controls)
+            differs << (effect.sceneDiffers(effect.getLiveScene(), control->parameterId) ? "1" : "0");
+
+    if (differs != lastSceneDiffers)
+    {
+        lastSceneDiffers = differs;
+        repaint();
+    }
+}
+
+void EffectPanel::paintOverChildren(juce::Graphics& g)
+{
+    // Сцена 2-4: у ручек, значение которых отличается от сцены 1, - оранжевая точка
+    const int scene = effect.getLiveScene();
+
+    if (scene == 0)
+        return;
+
+    g.setColour(GuitarTXLookAndFeel::accent);
+
+    for (auto& control : controls)
+    {
+        if (! effect.sceneDiffers(scene, control->parameterId) || ! control->label.isVisible())
+            continue;
+
+        const auto label = control->label.getBounds().toFloat();
+        g.fillEllipse(juce::Rectangle<float>(6.0f, 6.0f).withCentre({ label.getX() + 5.0f, label.getCentreY() }));
+    }
 }
 
 int EffectPanel::getKnobsPerRow(int width)

@@ -869,6 +869,9 @@ static float valueOf(EffectBase& effect, const char* id)
     return p->convertFrom0to1(p->getValue());
 }
 
+static juce::AudioBuffer<float> renderRack(const juce::XmlElement& sourceRack, const std::vector<float>& input, double sr, int block);
+static juce::AudioBuffer<float> renderLegacyRack(const juce::XmlElement& rack, const std::vector<float>& input, double sr, int block);
+
 // v0.7: Split (Y / Crossover) и Merge (уровень, панорама, Mute)
 static void testRouteProcessors()
 {
