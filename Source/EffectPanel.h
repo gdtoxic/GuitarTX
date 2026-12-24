@@ -94,7 +94,7 @@ private:
         RightClickable<juce::Slider> slider;
         std::unique_ptr<juce::SliderParameterAttachment> attachment;
 
-        std::unique_ptr<RightClickable<juce::ToggleButton>> toggle;
+        std::unique_ptr<RightClickable<juce::TextButton>> toggle;   // ON / OFF
         std::unique_ptr<juce::ButtonParameterAttachment> toggleAttachment;
         juce::String parameterId;
     };

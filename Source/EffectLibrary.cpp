@@ -404,12 +404,21 @@ EffectLibrary::EffectLibrary(AudioEngine& engineToUse)
     titleLabel.setFont(juce::FontOptions(15.0f, juce::Font::bold));
     addAndMakeVisible(titleLabel);
 
+    closeButton.setTooltip("Close the library");
     closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
     addAndMakeVisible(closeButton);
 
     searchBox.setTextToShowWhenEmpty("Search: name, sound...", GuitarTXLookAndFeel::mutedText);
     searchBox.onTextChange = [this] { cards->setFilter(searchBox.getText().trim()); };
     addAndMakeVisible(searchBox);
+
+    // Действие маршрута - отдельной заметной кнопкой, а не строкой среди педалей
+    splitButton.setTooltip("Two paths (A / B) from this point, merged back later. Drag the diamonds to move the split and merge points");
+    splitButton.getProperties().set("bold", true);
+    splitButton.setColour(juce::TextButton::buttonColourId, GuitarTXLookAndFeel::accent.withAlpha(0.22f));
+    splitButton.setColour(juce::TextButton::textColourOffId, GuitarTXLookAndFeel::text);
+    splitButton.onClick = [this] { if (onSplitHere != nullptr) onSplitHere(); };
+    addChildComponent(splitButton);
 
     targetLabel.setFont(juce::FontOptions(12.0f));
     targetLabel.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::accent);
@@ -421,23 +430,33 @@ EffectLibrary::EffectLibrary(AudioEngine& engineToUse)
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
 
-    const std::array<Template, 4> templates { Template::basicRig, Template::wetDry, Template::lowHighSplit, Template::dualAmp };
-    const std::array<const char*, 4> tooltips {
-        "Gate - Overdrive - Distortion - Cabinet - Delay - Reverb in one chain",
-        "Dry amp on path A, only delay and reverb (100% wet) on path B",
-        "Crossover split at 250 Hz: clean compressed lows, distorted highs",
-        "Two amps on paths A and B, panned left and right" };
-
-    for (size_t i = 0; i < templateButtons.size(); ++i)
+    // Заготовки - одним меню: не отнимают место у карточек
+    templatesButton.setTooltip("Ready-made routes. Replaces the pedals of this preset");
+    templatesButton.onClick = [this]
     {
-        auto& button = templateButtons[i];
-        button.setButtonText(templateName(templates[i]));
-        button.setTooltip(juce::String(tooltips[i]) + ". Replaces the pedals of this preset");
-        button.onClick = [this, preset = templates[i]] { if (onTemplate != nullptr) onTemplate(preset); };
-        addAndMakeVisible(button);
-    }
+        const std::array<std::pair<Template, const char*>, 4> templates {{
+            { Template::basicRig,     "Gate, drive, amp, cabinet, delay, reverb in one chain" },
+            { Template::wetDry,       "Dry amp on path A, 100% wet delay and reverb on path B" },
+            { Template::lowHighSplit, "Crossover at 250 Hz: clean lows, distorted highs" },
+            { Template::dualAmp,      "Two amps on paths A and B, panned left and right" } }};
 
-    tipsTitle.setText("TIPS FOR THIS CHAIN", juce::dontSendNotification);
+        juce::PopupMenu menu;
+        menu.addSectionHeader("Replaces the pedals of this preset");
+
+        for (size_t i = 0; i < templates.size(); ++i)
+            menu.addItem((int) i + 1, templateName(templates[i].first) + "  -  " + templates[i].second);
+
+        juce::Component::SafePointer<EffectLibrary> safeThis(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&templatesButton),
+                           [safeThis, templates](int result)
+                           {
+                               if (safeThis != nullptr && result > 0 && safeThis->onTemplate != nullptr)
+                                   safeThis->onTemplate(templates[(size_t) result - 1].first);
+                           });
+    };
+    addAndMakeVisible(templatesButton);
+
+    tipsTitle.setText("TIP", juce::dontSendNotification);
     tipsTitle.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     tipsTitle.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::mutedText);
     addAndMakeVisible(tipsTitle);
@@ -446,6 +465,8 @@ EffectLibrary::EffectLibrary(AudioEngine& engineToUse)
     tipsLabel.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(tipsLabel);
 
+    tipsTitle.setVisible(false);
+    tipsLabel.setVisible(false);
     timerCallback();
     startTimerHz(2);
 }
@@ -455,24 +476,34 @@ EffectLibrary::~EffectLibrary()
     viewport.setViewedComponent(nullptr, false);
 }
 
-void EffectLibrary::setTargetText(const juce::String& text)
+void EffectLibrary::setTargetText(const juce::String& text, bool canSplit)
 {
-    targetLabel.setText(text.isEmpty() ? juce::String("Click a card to add it after the selected pedal, or drag it onto a wire")
-                                       : "Adding to: " + text + " - click a card",
+    targetLabel.setText(text.isEmpty() ? juce::String("Click: add after the selected pedal. Drag: onto a wire")
+                                       : "Adding to: " + text,
                         juce::dontSendNotification);
+
+    if (splitButton.isVisible() != canSplit)
+    {
+        splitButton.setVisible(canSplit);
+        resized();
+    }
 }
 
 void EffectLibrary::timerCallback()
 {
     const auto tips = adviseRoute(engine);
-    const auto text = tips.isEmpty() ? juce::String("No problems found. Signal order is fine.")
-                                     : "- " + tips.joinIntoString("\n- ");
+    // Совет показываем, только когда он есть: пустой блок "всё хорошо" - лишний шум
+    const auto text = tips.joinIntoString("\n");
 
     if (text != lastTips)
     {
         lastTips = text;
         tipsLabel.setText(text, juce::dontSendNotification);
-        tipsLabel.setColour(juce::Label::textColourId, tips.isEmpty() ? GuitarTXLookAndFeel::mutedText : GuitarTXLookAndFeel::text);
+        tipsLabel.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::text);
+        tipsTitle.setText(tips.size() > 1 ? "TIPS" : "TIP", juce::dontSendNotification);
+        tipsTitle.setVisible(tips.size() > 0);
+        tipsLabel.setVisible(tips.size() > 0);
+        resized();
     }
 
     if (targetLabel.getText().isEmpty())
@@ -492,27 +523,31 @@ void EffectLibrary::resized()
     auto area = getLocalBounds().reduced(10);
 
     auto top = area.removeFromTop(26);
-    closeButton.setBounds(top.removeFromRight(60));
+    closeButton.setBounds(top.removeFromRight(26));
     titleLabel.setBounds(top);
     area.removeFromTop(6);
-    searchBox.setBounds(area.removeFromTop(26));
+    searchBox.setBounds(area.removeFromTop(28));
     area.removeFromTop(4);
-    targetLabel.setBounds(area.removeFromTop(30));
+    targetLabel.setBounds(area.removeFromTop(20));
+    area.removeFromTop(4);
 
-    // Снизу: советы и заготовки
-    tipsLabel.setBounds(area.removeFromBottom(52));
-    tipsTitle.setBounds(area.removeFromBottom(18));
-    area.removeFromBottom(6);
+    if (splitButton.isVisible())
+    {
+        splitButton.setBounds(area.removeFromTop(30));
+        area.removeFromTop(8);
+    }
 
-    auto templates = area.removeFromBottom(60);
-    auto rowOne = templates.removeFromTop(28);
-    templates.removeFromTop(4);
-    const int half = rowOne.getWidth() / 2;
-    templateButtons[0].setBounds(rowOne.removeFromLeft(half).reduced(2, 0));
-    templateButtons[1].setBounds(rowOne.reduced(2, 0));
-    templateButtons[2].setBounds(templates.removeFromLeft(half).reduced(2, 0));
-    templateButtons[3].setBounds(templates.reduced(2, 0));
-    area.removeFromBottom(6);
+    // Снизу: заготовки и (если есть) совет по цепочке
+    templatesButton.setBounds(area.removeFromBottom(28));
+    area.removeFromBottom(8);
+
+    if (tipsLabel.isVisible())
+    {
+        const int lines = juce::jlimit(1, 4, tipsLabel.getText().length() / 40 + 1 + tipsLabel.getText().containsChar('\n'));
+        tipsLabel.setBounds(area.removeFromBottom(lines * 16 + 4));
+        tipsTitle.setBounds(area.removeFromBottom(16));
+        area.removeFromBottom(6);
+    }
 
     viewport.setBounds(area);
     cards->setSize(area.getWidth() - viewport.getScrollBarThickness() - 2, cards->getHeight());

@@ -48,7 +48,7 @@ public:
 
     explicit Content(PresetManager& managerToUse) : manager(managerToUse)
     {
-        searchBox.setTextToShowWhenEmpty("Search: name, style, tag...  (e.g. \"lead delay\", \"808\", \"A/B\")",
+        searchBox.setTextToShowWhenEmpty("Search: name, style, tag...  (e.g. \"lead delay\", \"808\", \"scenes\")",
                                          juce::Colours::grey);
         searchBox.onTextChange = [this] { applyFilter(); };
         searchBox.onEscapeKey  = [this] { searchBox.clear(); applyFilter(); };
@@ -222,14 +222,14 @@ private:
             g.setFont(juce::FontOptions(12.0f));
             g.drawText(where, area.removeFromRight(130), juce::Justification::centredRight, true);
 
-            // A/B
+            // Пресет со сценами
             if (preset.hasSnapshots)
             {
-                auto pill = area.removeFromRight(34).withSizeKeepingCentre(30, 16);
+                auto pill = area.removeFromRight(52).withSizeKeepingCentre(48, 16);
                 g.setColour(GuitarTXLookAndFeel::accent.withAlpha(0.8f));
                 g.drawRoundedRectangle(pill.toFloat(), 4.0f, 1.0f);
                 g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
-                g.drawText("A/B", pill, juce::Justification::centred);
+                g.drawText("SCENES", pill, juce::Justification::centred);
                 area.removeFromRight(6);
             }
 
@@ -242,7 +242,7 @@ private:
             // Теги
             juce::StringArray tags;
             for (const auto& tag : preset.tags)
-                if (tag != "A/B")
+                if (tag != "A/B" && tag != "scenes")
                     tags.add(tag);
 
             g.setColour(juce::Colours::white.withAlpha(0.45f));

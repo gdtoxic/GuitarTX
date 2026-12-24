@@ -49,13 +49,15 @@ public:
     // Вставка нового эффекта (из меню "+" или из библиотеки). false - нельзя в этот ряд
     bool addEffectAt(const juce::String& typeId, const Slot& slot);
 
-    // Меню "+" по группам; onPickerSortChanged - сохранить порядок
-    static void setPickerAlphabetical(bool shouldBeAlphabetical) noexcept { pickerAlphabetical = shouldBeAlphabetical; }
-    static bool isPickerAlphabetical() noexcept                           { return pickerAlphabetical; }
-    std::function<void()> onPickerSortChanged;
-
-    // Клик по "+": true - место принято (например, библиотекой эффектов), иначе - меню "+"
+    // Клик по "+": true - место принято (библиотекой эффектов), иначе - запасное меню "+"
     std::function<bool(const Slot&)> onAddRequested;
+
+    // "+", куда добавит библиотека: подсвечен на схеме (nullopt - нет цели)
+    void setTargetSlot(std::optional<Slot> slot);
+
+    // Разделить сигнал в этом месте основной цепочки (false - уже разделён или не основной ряд)
+    bool canSplitAt(const Slot& slot) const;
+    bool splitAt(const Slot& slot);
 
     // "Путь A, позиция 2" - для подписей
     juce::String describeSlot(const Slot& slot) const;
@@ -123,7 +125,7 @@ private:
     Handle hoverHandle = Handle::none;
     float handleDragX = 0.0f;
 
-    static inline bool pickerAlphabetical = false;
+    std::optional<Slot> targetSlot;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RouteCanvas)
 };

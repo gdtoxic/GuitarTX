@@ -54,7 +54,7 @@ public:
                                                            : MidiController::SwitchMode::momentary);
         };
         modeButton.setTooltip("Switch mode (also: double-click the row). Toggle: each press switches on / off. "
-                              "Hold: on while the switch is pressed, off when released (pedal, scene 2, tuner, record, drums, LISTEN)");
+                              "Hold: on while the switch is pressed, off when released (pedal, scene 2, tuner, record, drums, Listen)");
         addAndMakeVisible(modeButton);
 
         clearButton.onClick = [this] { controller.clearMappings(); };
@@ -96,9 +96,9 @@ public:
         cancelButton.onClick = [this] { controller.cancelLearn(); updateState(); };
         addAndMakeVisible(cancelButton);
 
-        hint.setText("Right-click any knob -> MIDI Learn, then move your pedal / controller (CC or Note On/Off).\n"
-                     "Right-click a pedal's panel title -> footswitch On/Off.\n"
-                     "Program Change N selects preset N+1 in the preset list (factory first, then user).",
+        hint.setText("Knobs: right-click a knob, choose MIDI Learn, then move your pedal or controller.\n"
+                     "Pedal On/Off: right-click a pedal on the route, then MIDI: footswitch On/Off.\n"
+                     "Program Change N loads preset N+1 of the list (factory first, then user).",
                      juce::dontSendNotification);
         hint.setFont(juce::FontOptions(12.0f));
         hint.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::mutedText);
@@ -114,7 +114,14 @@ public:
             addAndMakeVisible(*label);
         }
 
-        setSize(620, 680);
+        emptyLabel.setText("No mappings yet. Press a button below, then press the switch on your MIDI pedal.",
+                           juce::dontSendNotification);
+        emptyLabel.setJustificationType(juce::Justification::centred);
+        emptyLabel.setColour(juce::Label::textColourId, GuitarTXLookAndFeel::mutedText);
+        emptyLabel.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(emptyLabel);
+
+        setSize(680, 680);
         updateState();
         startTimerHz(10);
     }
@@ -163,14 +170,14 @@ public:
         {
             auto row = learn.removeFromTop(34).reduced(0, 3);
             label.setBounds(row.removeFromLeft(78));
-            const int w = row.getWidth() / juce::jmax(4, (int) buttons.size());
+            const int w = row.getWidth() / 6;   // одна сетка для всех строк
 
             for (auto* button : buttons)
                 button->setBounds(row.removeFromLeft(w).reduced(2, 0));
         };
 
-        groupRow(groupPresets, { &learnNext, &learnPrevious, &learnSnapshot });
-        groupRow(groupScenes,  { &learnScene1, &learnScene2, &learnScene3, &learnScene4, &learnSceneNext });
+        groupRow(groupPresets, { &learnPrevious, &learnNext });
+        groupRow(groupScenes,  { &learnScene1, &learnScene2, &learnScene3, &learnScene4, &learnSceneNext, &learnSnapshot });
         groupRow(groupTools,   { &learnTuner, &learnRecord, &learnTap, &learnSampler });
         groupRow(groupDrums,   { &learnDrums, &learnListen });
         groupRow(groupLooper,  { &learnLooper, &learnLooperStop, &learnLooperUndo, &learnLooperClear });
@@ -181,6 +188,7 @@ public:
         auto buttons = mappings.removeFromBottom(30);
         mappings.removeFromBottom(8);
         list.setBounds(mappings);
+        emptyLabel.setBounds(mappings.reduced(20));
 
         removeButton.setBounds(buttons.removeFromLeft(100));
         buttons.removeFromLeft(6);
@@ -253,6 +261,7 @@ private:
         modeButton.setButtonText("Mode: " + MidiController::modeName(isSwitch ? mappings[(size_t) row].switchMode
                                                                               : MidiController::SwitchMode::momentary));
         clearButton.setEnabled(! mappings.empty());
+        emptyLabel.setVisible(mappings.empty());
         cancelButton.setEnabled(controller.isLearning());
 
         // Подсветка кнопки, которая сейчас ждёт MIDI
@@ -299,11 +308,12 @@ private:
         });
     }
     juce::ListBox list;
+    juce::Label emptyLabel;
     juce::TextButton removeButton { "Remove" }, modeButton { "Mode: Toggle" }, clearButton { "Clear all" };
     juce::TextButton learnNext { "Next preset" }, learnPrevious { "Prev preset" },
                      learnTuner { "Tuner" }, learnRecord { "Record" },
-                     learnSnapshot { "Scene 1 / 2" }, learnTap { "Tap tempo" }, learnDrums { "Play / stop" },
-                     learnListen { "LISTEN" }, learnLooper { "Rec / play / dub" }, learnLooperStop { "Stop" },
+                     learnSnapshot { "Toggle 1 / 2" }, learnTap { "Tap tempo" }, learnDrums { "Play / stop" },
+                     learnListen { "Listen" }, learnLooper { "Rec / play / dub" }, learnLooperStop { "Stop" },
                      learnLooperUndo { "Undo" }, learnLooperClear { "Clear" }, learnSampler { "Sampler" }, cancelButton { "Cancel learn" },
                      learnScene1 { "Scene 1" }, learnScene2 { "Scene 2" }, learnScene3 { "Scene 3" },
                      learnScene4 { "Scene 4" }, learnSceneNext { "Next scene" };

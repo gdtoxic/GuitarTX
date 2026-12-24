@@ -2,6 +2,25 @@
 
 All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.7.1] - 2026-12-24
+
+Cleaner route editing and interface polish.
+
+### Changed
+- **"+" on the route opens the effect library** instead of a separate menu. The chosen "+" lights up on the route,
+  and a click on a card puts the pedal exactly there. The old sort option (by group / A-Z) is gone.
+- **Split the signal here** is a separate, bold button in the library, shown when the chosen "+" can take a split.
+- **Library is docked on the right**: the route and the knobs move aside instead of hiding under it. Route templates
+  are one menu at the bottom, tips appear only when there is something to say, more room for the cards.
+- **Merge**: "A mute / B mute" replaced by **Path A / Path B: ON / OFF**, placed before each path's level and pan.
+  Presets saved in 0.7.0 open with the same paths on and off.
+- **On / Off parameters** in all panels are ON / OFF buttons instead of a checkbox labelled "On".
+- Removed the hint line next to the scene tabs; tooltips explain the same.
+- MIDI window: Prev / Next preset in order, scene actions in one row (Scene 1-4, Next scene, Toggle 1 / 2),
+  an explanation when there are no mappings yet, clearer help text.
+- Preset browser: presets with scenes are marked SCENES (search "scenes"; "A/B" still works).
+- Pedal status text shrinks to fit the pedal (e.g. "4X12 MODERN"), the Master button is written "Master".
+
 ## [0.7.0] - 2026-12-23
 
 Visual signal route with split / merge anywhere, 4 scenes per preset, pedals as pictures, effect library for beginners.

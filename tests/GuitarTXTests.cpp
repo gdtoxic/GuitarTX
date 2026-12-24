@@ -931,21 +931,49 @@ static void testRouteProcessors()
     std::printf("Route: Y sum %.3f, crossover flat within %.3f dB\n", yL, worst);
     CHECK(worst < 0.1f, "crossover sum is not flat: %.3f dB", worst);
 
-    // Crossover без ветки B (B muted): на 60 Гц почти весь сигнал, на 5 кГц почти ничего
-    const auto [lowA, lowAR]   = renderSine(60.0,   [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
-    const auto [highA, highAR] = renderSine(5000.0, [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
+    // Crossover без ветки B (B off): на 60 Гц почти весь сигнал, на 5 кГц почти ничего
+    const auto [lowA, lowAR]   = renderSine(60.0,   [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "onB", 0.0f); });
+    const auto [highA, highAR] = renderSine(5000.0, [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "onB", 0.0f); });
     juce::ignoreUnused(lowAR, highAR);
     CHECK(lowA > 0.45f && highA < 0.01f, "crossover A: low %.3f, high %.4f", lowA, highA);
 
     // Уровень и панорама: A -6 dB, B mute; A в правый край
-    const auto [levelL, levelR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "levelA", -6.0f); setParam(merge, "muteB", 1.0f); });
-    const auto [panL, panR]     = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "panA", 100.0f); setParam(merge, "muteB", 1.0f); });
+    const auto [levelL, levelR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "levelA", -6.0f); setParam(merge, "onB", 0.0f); });
+    const auto [panL, panR]     = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "panA", 100.0f); setParam(merge, "onB", 0.0f); });
     std::printf("Route: A -6 dB -> %.3f / %.3f, A pan right -> %.3f / %.3f\n", levelL, levelR, panL, panR);
     CHECK(std::abs(levelL - 0.25f) < 0.005f && std::abs(levelR - 0.25f) < 0.005f, "merge level");
     CHECK(panL < 0.001f && std::abs(panR - 0.5f) < 0.005f, "merge pan");
 }
 
 // v0.7: операции маршрута в движке и сохранение
+// v0.7.0 -> v0.7.1: muteA / muteB в сохранённом Merge превращаются в onA / onB
+static void testMergeUpgrade()
+{
+    MergeProcessor merge;
+    auto state = merge.saveState();
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+    {
+        auto child = state.getChild(i);
+        const auto id = child.getProperty("id").toString();
+
+        if (id == "onA") { child.setProperty("id", "muteA", nullptr); child.setProperty("value", 0.0, nullptr); }
+        if (id == "onB") { child.setProperty("id", "muteB", nullptr); child.setProperty("value", 1.0, nullptr); }
+    }
+
+    juce::ValueTree scene("SCENE");
+    scene.setProperty("index", 1, nullptr);
+    scene.setProperty("muteA", 1.0, nullptr);
+    state.appendChild(scene, nullptr);
+
+    merge.loadState(state);
+    const bool liveOk = ! merge.isMuted(0) && merge.isMuted(1);
+    merge.selectScene(1);
+    const bool sceneOk = merge.isMuted(0);
+    CHECK(liveOk && sceneOk, "Merge mute -> on upgrade");
+    std::printf("Merge upgrade: live %s, scene 2 %s\n", liveOk ? "ok" : "FAIL", sceneOk ? "ok" : "FAIL");
+}
+
 static void testRouteEngine()
 {
     AudioEngine engine;
@@ -4181,6 +4209,7 @@ int main()
     stage("testRouteProcessors");
     testRouteProcessors();
     stage("testRouteEngine");
+    testMergeUpgrade();
     testRouteEngine();
     stage("testScenes");
     testScenes();

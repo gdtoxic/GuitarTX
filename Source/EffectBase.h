@@ -99,6 +99,9 @@ protected:
     // Вызывается после loadState (message thread)
     virtual void stateRestored() {}
 
+    // Перед loadState: перевести старые id параметров в новые (state - копия из файла)
+    virtual void upgradeState(juce::ValueTree& /*state*/) const {}
+
     // Ссылка на текущее значение параметра (безопасно читать из аудиопотока)
     std::atomic<float>& getParameterValue(const juce::String& parameterId);
 

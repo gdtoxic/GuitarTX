@@ -2011,7 +2011,10 @@ namespace
             tags.add("ambient");
 
         if (hasSnapshots)
-            tags.add("A/B");
+        {
+            tags.add("scenes");
+            tags.add("A/B");   // поиск по старому слову
+        }
 
         return tags;
     }

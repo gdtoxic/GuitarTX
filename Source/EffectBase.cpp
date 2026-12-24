@@ -161,6 +161,7 @@ void EffectBase::loadState(const juce::ValueTree& state, int newLiveScene)
         return;
 
     auto copy = state.createCopy();
+    upgradeState(copy);
     clearScenes();
     liveScene = juce::jlimit(0, numScenes - 1, newLiveScene);
 

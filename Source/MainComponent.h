@@ -148,7 +148,6 @@ private:
     AudioEngine& audioEngine;
 
     AppLogo logo;
-    juce::Label hintLabel;
     IconButton audioSettingsButton { "Audio settings: interface, sample rate, buffer", Icons::Id::settings };
     IconButton tunerButton { "Tuner (Esc to close)", Icons::Id::tuner };
     IconButton midiButton  { "MIDI: pedals, footswitches, program change", Icons::Id::midi };
@@ -212,7 +211,7 @@ private:
     void finishInputCalibration();
     LevelMeter inputMeter  { "IN" };
     LevelMeter outputMeter { "OUT" };
-    juce::TextButton masterButton { "MASTER" };
+    juce::TextButton masterButton { "Master" };
 
     PresetManager presetManager { audioEngine };
     PresetBar     presetBar     { presetManager };
@@ -243,6 +242,7 @@ private:
     juce::TextButton libraryButton { "Library" };
     std::optional<RouteCanvas::Slot> libraryTarget;
     void setLibraryVisible(bool shouldBeVisible);
+    void setLibraryTarget(std::optional<RouteCanvas::Slot> slot);
     void addFromLibrary(const juce::String& typeId);
     void applyRouteTemplate(EffectLibrary::Template preset);
     std::unique_ptr<EffectPanel> panel;

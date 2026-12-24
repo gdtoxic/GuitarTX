@@ -73,11 +73,22 @@ EffectPanel::EffectPanel(EffectBase& effectToEdit)
 
         if (auto* boolParam = dynamic_cast<juce::AudioParameterBool*>(ranged))
         {
-            control->toggle = std::make_unique<RightClickable<juce::ToggleButton>>("On");
+            // Кнопка-переключатель: горит ON, погашена OFF - без галочек и двойных отрицаний
+            control->toggle = std::make_unique<RightClickable<juce::TextButton>>("OFF");
+            control->toggle->setClickingTogglesState(true);
             control->toggle->onRightClick = openMenu;
+            auto* toggle = control->toggle.get();
+            control->toggle->onStateChange = [toggle]
+            {
+                const auto text = toggle->getToggleState() ? "ON" : "OFF";
+
+                if (toggle->getButtonText() != text)
+                    toggle->setButtonText(text);
+            };
             control->toggleAttachment = std::make_unique<juce::ButtonParameterAttachment>(
                 *boolParam, *control->toggle);
 
+            control->toggle->onStateChange();
             addAndMakeVisible(*control->toggle);
             controls.push_back(std::move(control));
             continue;

@@ -60,13 +60,14 @@ public:
     const juce::String getName() const override { return "Merge"; }
     juce::String getTypeId() const override     { return typeId; }
 
+    void upgradeState(juce::ValueTree& state) const override;
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 
     float getLevelDb(int path) const noexcept { return levelValues[(size_t) path]->load(); }
     float getPan(int path) const noexcept     { return panValues[(size_t) path]->load(); }
-    bool  isMuted(int path) const noexcept    { return muteValues[(size_t) path]->load() > 0.5f; }
+    bool  isMuted(int path) const noexcept    { return onValues[(size_t) path]->load() < 0.5f; }
 
-    // Id параметров ветки: "levelA", "panB", "muteA"...
+    // Id параметров ветки: "levelA", "panB", "onA"...
     static juce::String parameterId(const char* name, int path) { return juce::String(name) + (path == 0 ? "A" : "B"); }
 
 protected:
@@ -77,7 +78,7 @@ private:
     static Layout createLayout();
     static BusesProperties createBuses();
 
-    std::array<std::atomic<float>*, numPaths> levelValues {}, panValues {}, muteValues {};
+    std::array<std::atomic<float>*, numPaths> levelValues {}, panValues {}, onValues {};
     std::array<juce::SmoothedValue<float>, numPaths * 2> gains;   // [путь * 2 + канал]
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MergeProcessor)
