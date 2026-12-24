@@ -4,9 +4,22 @@ All notable changes to GuitarTX. Format: [Keep a Changelog](https://keepachangel
 
 ## [0.7.1] - 2026-12-24
 
-Cleaner route editing and interface polish.
+Cleaner route editing, interface polish and 30 new factory presets built on routes and scenes.
+
+### Added
+- **30 factory presets (150 in total)** in two new categories. Every one uses named scenes; loudness of every
+  preset and every scene is matched (-16 LUFS-like target, leads a little louder).
+  - **Live Scenes** - whole songs in 4 tabs: Metal Song: 4 Parts, Wet / Dry Studio, Stereo Dual Amp,
+    Tight Lows Crossover, Ambient Clean Swells, Blues Night, Djent Chug & Clean, Doom Live Set, Nu-Metal Song,
+    Pop-Punk Power, Strummer, 80s Arena, Funk Machine, NY Compression, Studio Double.
+  - **Split Lab** - experiments with paths, crossover and stereo: Intensity Dial (each scene adds more chaos and
+    sub), Left Brain Right Brain, Glitch Cathedral, Shimmer Wall, Bass Synth Split, Space Station Echo,
+    Twin Harmony, Rotary Ghost, Whale Song, Radio Crossover, 808 Earthquake, Drone Machine, Arp Machine,
+    Dual Wah Duel, Frequency Duel.
 
 ### Changed
+- **An empty scene sounds like Scene 1** (before: like the scene you came from). Clicking through the tabs of a
+  preset no longer marks it as modified.
 - **"+" on the route opens the effect library** instead of a separate menu. The chosen "+" lights up on the route,
   and a click on a card puts the pedal exactly there. The old sort option (by group / A-Z) is gone.
 - **Split the signal here** is a separate, bold button in the library, shown when the chosen "+" can take a split.

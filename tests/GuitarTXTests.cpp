@@ -665,15 +665,23 @@ static void testPresets()
         if (engine.hasScenes())
         {
             ++withSnapshots;
-            engine.selectScene(1);
-            CHECK(! presets.isModified(), "preset %s reports modified after switching to B", preset.name.toRawUTF8());
+            // Все сцены в "неудобном" порядке: 4 -> 2 -> 3 -> 1
+            for (int scene : { 3, 1, 2 })
+            {
+                engine.selectScene(scene);
+                CHECK(! presets.isModified(), "preset %s reports modified after switching to scene %d", preset.name.toRawUTF8(), scene + 1);
+            }
+
             engine.selectScene(0);
-            CHECK(! presets.isModified(), "preset %s reports modified after switching back to A", preset.name.toRawUTF8());
+            CHECK(! presets.isModified(), "preset %s reports modified after switching back to scene 1", preset.name.toRawUTF8());
+
+            if (preset.name == "Twin Harmony")
+                CHECK(engine.getSceneName(1) == "Thirds" && engine.isSplit(), "Twin Harmony: scene names / route not loaded");
         }
     }
 
     std::printf("Presets: %d factory presets loaded, %d with snapshot B\n", factory, withSnapshots);
-    CHECK(factory >= 120, "expected at least 120 factory presets, got %d", factory);
+    CHECK(factory >= 150, "expected at least 150 factory presets, got %d", factory);
 
     // Опечатки в заводских пресетах: неизвестные параметры, значения вне диапазона, повторы имён
     const auto problems = presets.validateFactoryPresets();
@@ -1122,7 +1130,8 @@ static void testPresetMigration()
 
         const auto legacy = presets.createFactoryXml(preset.name);
 
-        if (legacy == nullptr)
+        // Пресеты v0.7 создаются сразу в текущем формате - переводить нечего
+        if (legacy == nullptr || legacy->getIntAttribute("version", 1) >= 3)
             continue;
 
         bool parallel = false;
@@ -4119,7 +4128,7 @@ static void testPresetLoudness()
     AudioEngine engine;
     PresetManager presets(engine);
 
-    struct Row { juce::String name, category; double loudness, peak; };
+    struct Row { juce::String name, category; double loudness, peak; int scene = 0; };
     std::vector<Row> rows, rowsB;
 
     for (const auto& preset : presets.getPresets())
@@ -4135,13 +4144,16 @@ static void testPresetLoudness()
         CHECK(std::isfinite(loudness), "%s: loudness is not finite", preset.name.toRawUTF8());
         rows.push_back({ preset.name, preset.category, loudness, peak });
 
-        // Снапшот B: тот же вход, переключено на B
-        if (engine.hasScenes())
+        // Сцены 2-4: тот же вход, переключено на сцену
+        for (int scene = 1; scene < EffectBase::numScenes; ++scene)
         {
-            engine.selectScene(1);
+            if (! engine.sceneHasValues(scene))
+                continue;
+
+            engine.selectScene(scene);
             const auto rackB = engine.createRackState();
             const auto [loudnessB, peakB] = measureLoudness(renderRack(*rackB, input, sr, block), sr, 0.3);
-            rowsB.push_back({ preset.name, preset.category, loudnessB, peakB });
+            rowsB.push_back({ preset.name, preset.category, loudnessB, peakB, scene });
             engine.selectScene(0);
         }
     }
@@ -4164,12 +4176,13 @@ static void testPresetLoudness()
     {
         double a = 0.0;
         for (const auto& r : rows) if (r.name == row.name) a = r.loudness;
-        std::printf("LOUDB|%s|%s|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(), row.loudness, row.peak, row.loudness - a);
+        std::printf("LOUDB|%s|%s|%d|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(), row.scene + 1,
+                    row.loudness, row.peak, row.loudness - a);
 
         // B может быть громче A (соло-буст), но не тише цели и не громче +2.5 дБ
         if (enforceLoudness)
             CHECK(row.loudness >= loudnessTarget - loudnessTolerance && row.loudness <= loudnessTarget + 2.5,
-                  "preset '%s' snapshot B loudness %.1f dB, allowed %.1f .. %.1f", row.name.toRawUTF8(), row.loudness,
+                  "preset '%s' scene %d loudness %.1f dB, allowed %.1f .. %.1f", row.name.toRawUTF8(), row.scene + 1, row.loudness,
                   loudnessTarget - loudnessTolerance, loudnessTarget + 2.5);
     }
 
