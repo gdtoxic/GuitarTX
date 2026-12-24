@@ -180,7 +180,7 @@ public:
         {
             g.setColour(juce::Colours::white.withAlpha(0.6f));
             g.setFont(juce::FontOptions(9.5f));
-            g.drawText(status, inner.removeFromTop(11.0f), juce::Justification::centred, false);
+            g.drawFittedText(status, inner.removeFromTop(11.0f).toNearestInt().reduced(2, 0), juce::Justification::centred, 1, 0.75f);
         }
 
         // Футсвитч
@@ -528,7 +528,8 @@ void RouteCanvas::paint(juce::Graphics& g)
     // "+" на проводах
     for (const auto& slot : slots)
     {
-        const bool hot = hoverSlot.has_value() && hoverSlot->lane == slot.lane && hoverSlot->index == slot.index;
+        const bool hot = (hoverSlot.has_value() && hoverSlot->lane == slot.lane && hoverSlot->index == slot.index)
+                      || (targetSlot.has_value() && targetSlot->lane == slot.lane && targetSlot->index == slot.index);
         const auto circle = juce::Rectangle<float>(slotRadius * 2.0f, slotRadius * 2.0f).withCentre(slot.position);
 
         g.setColour(hot ? GuitarTXLookAndFeel::accent : juce::Colour(0xff2c3136));
@@ -810,60 +811,61 @@ bool RouteCanvas::addEffectAt(const juce::String& typeId, const Slot& slot)
     return true;
 }
 
+void RouteCanvas::setTargetSlot(std::optional<Slot> slot)
+{
+    targetSlot = slot;
+    repaint();
+}
+
+bool RouteCanvas::canSplitAt(const Slot& slot) const
+{
+    return ! engine.isSplit() && slot.lane == Lane::main;
+}
+
+bool RouteCanvas::splitAt(const Slot& slot)
+{
+    if (! canSplitAt(slot))
+        return false;
+
+    engine.setSplit(true);
+    engine.setSplitPosition(slot.index);
+    changed();
+    setSelectedEffect(&engine.getSplitProcessor());
+    return true;
+}
+
+// Запасное меню "+" (если библиотека не подключена): группы в порядке цепочки
 void RouteCanvas::showAddMenu(const Slot& slot)
 {
+    static constexpr int splitHereId = 900;
+
     juce::PopupMenu menu;
     const auto& registry = EffectRegistry::getAll();
 
-    std::vector<size_t> available;
-
-    for (size_t i = 0; i < registry.size(); ++i)
-        if (engine.canPlace(registry[i].typeId, slot.lane))
-            available.push_back(i);
-
-    std::stable_sort(available.begin(), available.end(), [&registry](size_t a, size_t b)
+    if (canSplitAt(slot))
     {
-        return registry[a].displayName.compareNatural(registry[b].displayName) < 0;
-    });
-
-    if (pickerAlphabetical)
-    {
-        for (const size_t i : available)
-            menu.addItem((int) i + 1, registry[i].displayName);
+        menu.addSectionHeader("Route");
+        menu.addItem(splitHereId, "Split the signal here");
     }
-    else
+
+    for (const auto& category : EffectRegistry::getCategories())
     {
-        for (const auto& category : EffectRegistry::getCategories())
+        bool headerAdded = false;
+
+        for (size_t i = 0; i < registry.size(); ++i)
         {
-            bool headerAdded = false;
+            if (registry[i].category != category || ! engine.canPlace(registry[i].typeId, slot.lane))
+                continue;
 
-            for (const size_t i : available)
+            if (! headerAdded)
             {
-                if (registry[i].category != category)
-                    continue;
-
-                if (! headerAdded)
-                {
-                    menu.addSectionHeader(category);
-                    headerAdded = true;
-                }
-
-                menu.addItem((int) i + 1, registry[i].displayName);
+                menu.addSectionHeader(category);
+                headerAdded = true;
             }
+
+            menu.addItem((int) i + 1, registry[i].displayName);
         }
     }
-
-    static constexpr int splitHereId = 900, sortByGroupId = 1000, sortAlphabeticalId = 1001;
-
-    menu.addSeparator();
-
-    if (! engine.isSplit() && slot.lane == Lane::main)
-        menu.addItem(splitHereId, "Split the signal here (paths A / B)");
-
-    juce::PopupMenu sortMenu;
-    sortMenu.addItem(sortByGroupId,      "By group", true, ! pickerAlphabetical);
-    sortMenu.addItem(sortAlphabeticalId, "A-Z",      true, pickerAlphabetical);
-    menu.addSubMenu(pickerAlphabetical ? "Sort: A-Z" : "Sort: by group", sortMenu);
 
     juce::Component::SafePointer<RouteCanvas> safeThis(this);
     const auto area = localAreaToGlobal(juce::Rectangle<float>(slotRadius * 2.0f, slotRadius * 2.0f).withCentre(slot.position).toNearestInt());
@@ -874,23 +876,9 @@ void RouteCanvas::showAddMenu(const Slot& slot)
                            if (safeThis == nullptr || result == 0)
                                return;
 
-                           if (result == sortByGroupId || result == sortAlphabeticalId)
-                           {
-                               setPickerAlphabetical(result == sortAlphabeticalId);
-
-                               if (safeThis->onPickerSortChanged != nullptr)
-                                   safeThis->onPickerSortChanged();
-
-                               safeThis->showAddMenu(slot);
-                               return;
-                           }
-
                            if (result == splitHereId)
                            {
-                               safeThis->engine.setSplit(true);
-                               safeThis->engine.setSplitPosition(slot.index);
-                               safeThis->changed();
-                               safeThis->setSelectedEffect(&safeThis->engine.getSplitProcessor());
+                               safeThis->splitAt(slot);
                                return;
                            }
 

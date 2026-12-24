@@ -36,9 +36,9 @@ Looper: LOOP button. The big button says what it does: Record -> Play -> Overdub
      Load WAV (your file as a loop), Clear, Save WAV
      (Documents\GuitarTX\Recordings\Loops). With drums the loop snaps to bars; without drums the first loop
      sets the tempo and starts the drums. Footswitch: press - main, double press - stop, hold 2 s - clear.
-Route: drag pedals, "+" on a wire adds a pedal, click a pedal for its knobs, right-click for menus.
+Route: drag pedals, "+" on a wire opens the library and adds the pedal there, click a pedal for its knobs, right-click for menus.
      Split / Merge (diamonds, draggable): paths A and B. Split: Y (both) or Crossover (lows to B, highs to A).
-     Merge: level / pan / mute per path. Path B: Serial or Blend (old parallel lane).
+     Merge: Path A / B ON-OFF, level and pan per path. Path B: Serial or Blend (old parallel lane).
 Library: LIBRARY button - effect cards with "where to put it", search, drag onto a wire, route templates.
 Scenes: tabs Scene 1-4 - knob values / On-Off / path levels / Master per scene. Right-click a tab to copy or rename.
      MIDI: Scene 1-4, Next scene. Old snapshots A/B open as scenes 1 and 2.

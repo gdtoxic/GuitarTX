@@ -161,6 +161,7 @@ void EffectBase::loadState(const juce::ValueTree& state, int newLiveScene)
         return;
 
     auto copy = state.createCopy();
+    upgradeState(copy);
     clearScenes();
     liveScene = juce::jlimit(0, numScenes - 1, newLiveScene);
 
@@ -242,9 +243,12 @@ void EffectBase::selectScene(int scene)
 
     auto live = captureParameters();
 
-    // У сцены нет своих значений - остаётся текущий звук (сцена становится его копией)
+    // У сцены нет своих значений - она звучит как сцена 1 (а не как та, с которой пришли):
+    // так пустые вкладки предсказуемы, и простое переключение не меняет пресет
     if (const auto& target = scenes[(size_t) scene]; target.has_value())
         applyParameters(*target);
+    else if (liveScene != 0 && scenes[0].has_value())
+        applyParameters(*scenes[0]);
 
     scenes[(size_t) liveScene] = std::move(live);
     scenes[(size_t) scene].reset();

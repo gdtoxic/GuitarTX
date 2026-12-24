@@ -119,9 +119,12 @@ public:
         g.strokePath(shape, juce::PathStrokeType(1.0f));
     }
 
-    juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override
+    // Свойство кнопки "bold" = true - жирный текст (действия, которые должно быть видно)
+    juce::Font getTextButtonFont(juce::TextButton& button, int buttonHeight) override
     {
-        return juce::Font(juce::FontOptions(juce::jmin(14.0f, (float) buttonHeight * 0.55f)));
+        const bool bold = (bool) button.getProperties().getWithDefault("bold", false);
+        return juce::Font(juce::FontOptions(juce::jmin(14.0f, (float) buttonHeight * 0.55f),
+                                            bold ? juce::Font::bold : juce::Font::plain));
     }
 
     // Выпадающий список: тёмное поле, рамка, стрелка-шеврон

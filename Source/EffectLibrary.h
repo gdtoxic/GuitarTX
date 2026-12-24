@@ -31,10 +31,12 @@ public:
     static juce::String templateName(Template preset);
     static void applyTemplate(AudioEngine& engine, Template preset);
 
-    // Куда добавлять: подпись "Adding to: ..." (пусто - после выбранной педали / в конец)
-    void setTargetText(const juce::String& text);
+    // Куда добавлять: подпись "Adding to: ..." (пусто - после выбранной педали / в конец).
+    // canSplit - показать действие "Split the signal here" для этого места
+    void setTargetText(const juce::String& text, bool canSplit = false);
 
     std::function<void(const juce::String& typeId)> onAdd;
+    std::function<void()> onSplitHere;
     std::function<void(Template)> onTemplate;
     std::function<void()> onClose;
 
@@ -49,11 +51,12 @@ private:
     AudioEngine& engine;
 
     juce::Label titleLabel, targetLabel, tipsTitle, tipsLabel;
-    juce::TextButton closeButton { "Close" };
+    juce::TextButton closeButton { juce::String::charToString((juce::juce_wchar) 0x00d7) };   // "×"
+    juce::TextButton templatesButton { "Route templates..." };
+    juce::TextButton splitButton { "Split the signal here" };
     juce::TextEditor searchBox;
     juce::Viewport viewport;
     std::unique_ptr<CardList> cards;
-    std::array<juce::TextButton, 4> templateButtons;
     juce::String lastTips;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EffectLibrary)

@@ -117,7 +117,7 @@ MergeProcessor::MergeProcessor()
     {
         levelValues[(size_t) path] = &getParameterValue(parameterId("level", path));
         panValues[(size_t) path]   = &getParameterValue(parameterId("pan", path));
-        muteValues[(size_t) path]  = &getParameterValue(parameterId("mute", path));
+        onValues[(size_t) path]    = &getParameterValue(parameterId("on", path));
     }
 }
 
@@ -128,13 +128,39 @@ EffectBase::Layout MergeProcessor::createLayout()
     for (int path = 0; path < numPaths; ++path)
     {
         const juce::String name = path == 0 ? "A" : "B";
+        // Сначала вкл/выкл ветки, потом её уровень и панорама
+        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { parameterId("on", path), 1 },
+                                                              "Path " + name, true));
         layout.add(makeFloatParameter(parameterId("level", path), name + " level", -60.0f, 12.0f, 0.1f, 0.0f, "dB", 1, -6.0f));
         layout.add(makeFloatParameter(parameterId("pan", path), name + " pan", -100.0f, 100.0f, 1.0f, 0.0f, "", 0));
-        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { parameterId("mute", path), 1 },
-                                                              name + " mute", false));
     }
 
     return layout;
+}
+
+void MergeProcessor::upgradeState(juce::ValueTree& state) const
+{
+    // v0.7.0: muteA / muteB -> onA / onB (обратное значение)
+    for (int path = 0; path < numPaths; ++path)
+    {
+        const juce::Identifier oldId(parameterId("mute", path)), newId(parameterId("on", path));
+
+        for (int i = 0; i < state.getNumChildren(); ++i)
+        {
+            auto child = state.getChild(i);
+
+            if (child.getProperty("id").toString() == oldId.toString())
+            {
+                child.setProperty("id", newId.toString(), nullptr);
+                child.setProperty("value", (double) child.getProperty("value") > 0.5 ? 0.0 : 1.0, nullptr);
+            }
+            else if (child.hasProperty(oldId))
+            {
+                child.setProperty(newId, (double) child.getProperty(oldId) > 0.5 ? 0.0 : 1.0, nullptr);
+                child.removeProperty(oldId, nullptr);
+            }
+        }
+    }
 }
 
 bool MergeProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const

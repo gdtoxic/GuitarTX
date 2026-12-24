@@ -17,18 +17,31 @@
 #include "WahProcessor.h"
 #include "HarmonizerProcessor.h"
 #include "EffectRegistry.h"
+#include "RouteProcessors.h"
 
 namespace
 {
+    using ParameterList = std::vector<std::pair<const char*, float>>;
+
     struct EffectSpec
     {
         const char* typeId;
-        std::vector<std::pair<const char*, float>> parameters;   // значения в единицах параметра
-        bool parallel = false;                                    // параллельная ветка
-        std::vector<std::pair<const char*, float>> snapshotB {};  // отличия снапшота B от A
+        ParameterList parameters;                  // значения в единицах параметра
+        bool parallel = false;                     // параллельная ветка (до v0.7: = ветка B в Blend)
+        ParameterList snapshotB {};                // отличия сцены 2 от сцены 1
+        std::vector<ParameterList> moreScenes {};  // отличия сцен 3, 4 от сцены 1
+        const char* lane = nullptr;                // v0.7: "a", "b", "post" (nullptr - основная цепочка)
     };
 
-    using ParameterList = std::vector<std::pair<const char*, float>>;
+    // Маршрут пресета v0.7: Split -> A | B -> Merge
+    struct RouteSpec
+    {
+        bool split = false;
+        bool blend = false;                       // ветка B: Blend (каждая педаль от сплита) или Serial
+        ParameterList splitParams {};
+        ParameterList mergeParams {};
+        std::vector<ParameterList> mergeScenes {};  // отличия Merge в сценах 2, 3, 4
+    };
 
     struct FactoryPreset
     {
@@ -36,13 +49,114 @@ namespace
         const char* category;      // подменю в списке пресетов
         std::vector<EffectSpec> chain;
         ParameterList master {};   // пусто = мастер по умолчанию
-        ParameterList masterB {};  // отличия мастера в снапшоте B (например, Level соло)
+        ParameterList masterB {};  // отличия мастера в сцене 2 (например, Level соло)
+        std::vector<ParameterList> masterScenes {};  // отличия мастера в сценах 3, 4
+        RouteSpec route {};
+        std::vector<const char*> sceneNames {};      // имена сцен 1..4 (пусто - без имён)
     };
+
+    // Короткая запись педалей для пресетов v0.7: fx(тип, параметры, { сцена 2, сцена 3, сцена 4 }, дорожка)
+    EffectSpec fx(const char* typeId, ParameterList parameters, std::vector<ParameterList> scenes = {}, const char* lane = nullptr)
+    {
+        EffectSpec spec { typeId, std::move(parameters) };
+        spec.lane = lane;
+
+        if (! scenes.empty())
+        {
+            spec.snapshotB = scenes.front();
+            spec.moreScenes.assign(scenes.begin() + 1, scenes.end());
+        }
+
+        return spec;
+    }
+
+    EffectSpec onA(EffectSpec spec)    { spec.lane = "a";    return spec; }
+    EffectSpec onB(EffectSpec spec)    { spec.lane = "b";    return spec; }
+    EffectSpec onPost(EffectSpec spec) { spec.lane = "post"; return spec; }
+
+    // Y: обе ветки получают весь сигнал; Crossover: низ -> B, верх -> A
+    RouteSpec ySplit(ParameterList merge = {}, std::vector<ParameterList> mergeScenes = {}, bool blend = false)
+    {
+        return { true, blend, { { "mode", 0.0f } }, std::move(merge), std::move(mergeScenes) };
+    }
+
+    RouteSpec crossover(float frequency, ParameterList merge = {}, std::vector<ParameterList> mergeScenes = {})
+    {
+        return { true, false, { { "mode", 1.0f }, { "freq", frequency } }, std::move(merge), std::move(mergeScenes) };
+    }
+
+    const ParameterList& sceneDiff(const ParameterList& second, const std::vector<ParameterList>& more, int scene)
+    {
+        static const ParameterList none;
+
+        if (scene == 1)
+            return second;
+
+        return juce::isPositiveAndBelow(scene - 2, (int) more.size()) ? more[(size_t) scene - 2] : none;
+    }
+
+    // Сколько сцен использует пресет (1 - без сцен)
+    int factorySceneCount(const FactoryPreset& preset)
+    {
+        int count = juce::jmax(1, (int) preset.sceneNames.size());
+
+        auto use = [&count](const ParameterList& second, const std::vector<ParameterList>& more)
+        {
+            if (! second.empty())
+                count = juce::jmax(count, 2);
+
+            for (size_t i = 0; i < more.size(); ++i)
+                if (! more[i].empty())
+                    count = juce::jmax(count, (int) i + 3);
+        };
+
+        for (const auto& spec : preset.chain)
+            use(spec.snapshotB, spec.moreScenes);
+
+        use(preset.masterB, preset.masterScenes);
+
+        for (size_t i = 0; i < preset.route.mergeScenes.size(); ++i)
+            if (! preset.route.mergeScenes[i].empty())
+                count = juce::jmax(count, (int) i + 2);
+
+        return juce::jmin(count, EffectBase::numScenes);
+    }
+
+    // Пресет в формате v0.7 (дорожки A / B / post, маршрут, сцены 3-4, имена)
+    bool isRouteFactory(const FactoryPreset& preset)
+    {
+        if (preset.route.split || ! preset.sceneNames.empty() || ! preset.masterScenes.empty())
+            return true;
+
+        for (const auto& spec : preset.chain)
+            if (spec.lane != nullptr || ! spec.moreScenes.empty())
+                return true;
+
+        return false;
+    }
 
     // Встроенные пресеты под Doom / modern metal.
     // Не указанные параметры остаются по умолчанию.
     const std::vector<FactoryPreset>& getFactoryPresets()
     {
+        // Короткие имена педалей для пресетов v0.7
+        constexpr const char* GATE   = NoiseGateProcessor::typeId;
+        constexpr const char* COMP   = CompressorProcessor::typeId;
+        constexpr const char* WAH    = WahProcessor::typeId;
+        constexpr const char* OD     = OverdriveProcessor::typeId;
+        constexpr const char* DIST   = DistortionProcessor::typeId;
+        constexpr const char* CAB    = CabinetProcessor::typeId;
+        constexpr const char* EQ     = EqProcessor::typeId;
+        constexpr const char* PITCH  = PitchProcessor::typeId;
+        constexpr const char* HARM   = HarmonizerProcessor::typeId;
+        constexpr const char* MOD    = ModulationProcessor::typeId;
+        constexpr const char* DLY    = DelayProcessor::typeId;
+        constexpr const char* REV    = ReverbProcessor::typeId;
+        constexpr const char* GLITCH = GlitchProcessor::typeId;
+        constexpr const char* CHAOS  = ChaosProcessor::typeId;
+        constexpr const char* SUB    = SubProcessor::typeId;
+        constexpr const char* ON     = EffectBase::enabledParameterId;
+
         static const std::vector<FactoryPreset> presets
         {
             // ===== Doom ========================================================
@@ -917,6 +1031,446 @@ namespace
                                                  { "mix", 22.0f }, { "duck", 6.0f } } } },
               { { "level", -4.5f } },
               { { "level", -5.0f } } },
+
+            // ===== Live Scenes =================================================
+            // v0.7: одна цепочка - 4 части песни во вкладках сцен (переключение без щелчков)
+
+            // Метал-песня целиком: куплет, припев шире, соло с дилеем, чистый проигрыш
+            { "Metal Song: 4 Parts", "Live Scenes",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 60.0f } },
+                   { {}, { { "threshold", -62.0f }, { "release", 150.0f } }, { { "threshold", -70.0f }, { "release", 200.0f } } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }, { {}, { { "drive", 6.0f } }, { { ON, 0.0f } } }),
+                fx(DIST, { { "model", 0.0f }, { "gain", 40.0f }, { "tight", 150.0f }, { "bass", 3.0f }, { "mid", -5.0f },
+                           { "treble", 2.0f }, { "presence", 3.0f }, { "level", -14.0f } },
+                   { { { "gain", 44.0f }, { "mid", -3.0f } },
+                     { { "gain", 46.0f }, { "mid", 2.0f }, { "tight", 110.0f }, { "level", -15.0f } },
+                     { { ON, 0.0f } } }),
+                fx(CAB,  {}, { {}, {}, { { "level", 7.5f } } }),
+                fx(MOD,  { { ON, 0.0f }, { "mode", 0.0f }, { "rate", 0.7f }, { "depth", 45.0f }, { "mix", 40.0f } },
+                   { {}, {}, { { ON, 1.0f } } }),
+                fx(DLY,  { { ON, 0.0f }, { "mode", 1.0f }, { "time", 420.0f }, { "feedback", 30.0f }, { "mix", 16.0f }, { "duck", 10.0f } },
+                   { { { ON, 1.0f }, { "mode", 2.0f }, { "mix", 10.0f } }, { { ON, 1.0f } },
+                     { { ON, 1.0f }, { "mix", 22.0f }, { "feedback", 35.0f } } }),
+                fx(REV,  { { "mode", 0.0f }, { "decay", 0.8f }, { "mix", 8.0f } },
+                   { { { "mode", 2.0f }, { "decay", 2.5f }, { "mix", 14.0f } }, { { "mode", 1.0f }, { "decay", 2.0f }, { "mix", 16.0f } },
+                     { { "mode", 2.0f }, { "decay", 4.0f }, { "mix", 30.0f } } }) },
+              { { "level", -3.0f } }, { { "level", -3.5f } }, { { { "level", -3.0f } }, { { "level", 2.5f } } },
+              {}, { "Verse", "Chorus", "Solo", "Clean Break" } },
+
+            // Студийный wet/dry: сухой усилитель в A, 100% мокрые дилей и зал в B, баланс - в Merge
+            { "Wet / Dry Studio", "Live Scenes",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 80.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "gain", 40.0f }, { "tight", 140.0f }, { "bass", 3.0f }, { "mid", -4.0f }, { "presence", 3.0f }, { "level", -14.0f } },
+                   { { { "gain", 46.0f }, { "mid", 1.0f }, { "level", -15.0f } }, { { "gain", 30.0f }, { "level", -12.0f } } }),
+                fx(CAB,  {}),
+                fx(EQ,   { { "lowcut", 80.0f }, { "highcut", 9000.0f } }),
+                onB(fx(DLY, { { "mode", 1.0f }, { "time", 380.0f }, { "feedback", 35.0f }, { "mix", 100.0f }, { "mod", 15.0f }, { "lowcut", 200.0f } },
+                       { { { "feedback", 40.0f } }, { { "feedback", 55.0f }, { "time", 520.0f } } })),
+                onB(fx(REV, { { "mode", 2.0f }, { "decay", 3.0f }, { "mix", 100.0f }, { "lowcut", 250.0f } },
+                       { {}, { { "decay", 7.0f } } })) },
+              { { "level", -3.5f } }, { { "level", -3.5f } }, { { { "level", -4.0f } }, { { "level", -3.0f } } },
+              ySplit({ { "levelB", -14.0f } },
+                     { { { "levelB", -8.0f } }, { { "levelB", -3.0f }, { "levelA", -3.0f } }, { { "onB", 0.0f } } }),
+              { "Rhythm", "Lead", "Ambient", "Dry" } },
+
+            // Два усилителя в стерео: современный слева, британский справа
+            { "Stereo Dual Amp", "Live Scenes",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 60.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                onA(fx(DIST, { { "model", 0.0f }, { "gain", 40.0f }, { "tight", 150.0f }, { "mid", -5.0f }, { "presence", 3.0f }, { "level", -14.0f } },
+                           { { { "gain", 46.0f }, { "mid", 0.0f } } })),
+                onA(fx(CAB,  { { "model", 1.0f } })),
+                onB(fx(DIST, { { "model", 2.0f }, { "gain", 34.0f }, { "tight", 120.0f }, { "mid", 2.0f }, { "level", -13.0f } },
+                           { { { "gain", 40.0f } } })),
+                onB(fx(CAB,  { { "model", 2.0f } })),
+                onPost(fx(DLY, { { ON, 0.0f }, { "mode", 2.0f }, { "time", 400.0f }, { "feedback", 30.0f }, { "mix", 15.0f } }, { { { ON, 1.0f } } })),
+                onPost(fx(REV, { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 10.0f } })) },
+              { { "level", -1.5f } }, { { "level", -1.5f } }, { { { "level", -4.0f } } },
+              ySplit({ { "levelA", -3.0f }, { "levelB", -3.0f }, { "panA", -100.0f }, { "panB", 100.0f } },
+                     { {}, { { "panA", 0.0f }, { "panB", 0.0f } } }),
+              { "Wide", "Lead", "Mono" } },
+
+            // Кроссовер для низких строев: низ чистый и плотный, верх - на перегрузе. Гул не "плывёт"
+            { "Tight Lows Crossover", "Live Scenes",
+              { fx(GATE, { { "threshold", -52.0f }, { "hold", 20.0f }, { "release", 40.0f } }),
+                onA(fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } })),
+                onA(fx(DIST, { { "model", 4.0f }, { "gain", 44.0f }, { "tight", 120.0f }, { "mid", -3.0f }, { "presence", 3.0f }, { "level", -14.0f } },
+                           { {}, { { "gain", 48.0f }, { "mid", 3.0f }, { "level", -15.0f } } })),
+                onA(fx(CAB,  { { "model", 1.0f } })),
+                onB(fx(COMP, { { "threshold", -30.0f }, { "ratio", 4.0f }, { "attack", 10.0f }, { "makeup", 6.0f } })),
+                onB(fx(CAB,  { { "model", 1.0f } })),
+                onPost(fx(DLY, { { ON, 0.0f }, { "time", 380.0f }, { "feedback", 30.0f }, { "mix", 15.0f } }, { {}, { { ON, 1.0f } } })) },
+              { { "level", -0.5f } }, { { "level", -0.5f } }, { { { "level", 0.0f } } },
+              crossover(220.0f, { { "levelB", -6.0f } }, { { { "levelB", -2.0f } }, { { "levelB", -9.0f } } }),
+              { "Tight", "Heavy", "Lead" } },
+
+            // Чистые нарастания для эмбиента и worship: октава сверху, лёгкий драйв, бесконечный пэд
+            { "Ambient Clean Swells", "Live Scenes",
+              { fx(COMP, { { "threshold", -30.0f }, { "ratio", 3.0f }, { "attack", 20.0f }, { "makeup", 6.0f } }),
+                fx(OD,   { { ON, 0.0f }, { "drive", 14.0f }, { "tone", 55.0f }, { "level", -4.0f } }, { {}, { { ON, 1.0f } } }),
+                fx(CAB,  { { "model", 3.0f }, { "level", 6.0f } }, { {}, { { "level", 1.0f } } }),
+                fx(HARM, { { ON, 0.0f }, { "voice1", 10.0f }, { "voice2", 0.0f }, { "mix", 35.0f } }, { { { ON, 1.0f } } }),
+                fx(MOD,  { { "mode", 0.0f }, { "rate", 0.6f }, { "depth", 40.0f }, { "mix", 35.0f } }),
+                fx(DLY,  { { "mode", 0.0f }, { "time", 450.0f }, { "feedback", 40.0f }, { "mix", 25.0f }, { "mod", 20.0f } }),
+                fx(REV,  { { "mode", 2.0f }, { "decay", 4.0f }, { "mix", 30.0f } }, { {}, {}, { { "decay", 12.0f }, { "mix", 55.0f } } }) },
+              { { "level", 3.5f } }, { { "level", 3.0f } }, { { { "level", 1.5f } }, { { "level", 3.5f } } },
+              {}, { "Clean", "Shimmer", "Drive", "Pad" } },
+
+            // Блюз-вечер: британский кранч, соло с лентой, почти чистый и рокабилли-слэпбэк
+            { "Blues Night", "Live Scenes",
+              { fx(COMP, { { "threshold", -24.0f }, { "ratio", 2.5f }, { "attack", 15.0f }, { "makeup", 3.0f } }),
+                fx(DIST, { { "model", 2.0f }, { "gain", 20.0f }, { "tight", 80.0f }, { "bass", 2.0f }, { "mid", 3.0f },
+                           { "treble", 1.0f }, { "presence", 1.0f }, { "level", -8.0f } },
+                   { { { "gain", 30.0f }, { "mid", 5.0f }, { "level", -9.0f } }, { { "gain", 8.0f }, { "level", -4.0f } },
+                     { { "gain", 22.0f } } }),
+                fx(CAB,  { { "model", 3.0f } }),
+                fx(DLY,  { { ON, 0.0f }, { "mode", 1.0f }, { "time", 380.0f }, { "feedback", 25.0f }, { "mix", 15.0f } },
+                   { { { ON, 1.0f } }, {}, { { ON, 1.0f }, { "time", 110.0f }, { "feedback", 10.0f }, { "mix", 25.0f } } }),
+                fx(REV,  { { "mode", 1.0f }, { "decay", 1.5f }, { "mix", 14.0f } }, { {}, {}, { { "mode", 0.0f }, { "mix", 10.0f } } }) },
+              { { "level", -2.5f } }, { { "level", -4.0f } }, { { { "level", 1.0f } }, { { "level", -3.0f } } },
+              {}, { "Rhythm", "Lead", "Edge", "Slapback" } },
+
+            // Djent: сухой чаг, кристальный чистый, лид и эмбиент-лид
+            { "Djent Chug & Clean", "Live Scenes",
+              { fx(GATE, { { "threshold", -50.0f }, { "hold", 15.0f }, { "release", 30.0f } },
+                   { { { "threshold", -70.0f }, { "release", 200.0f } }, {}, { { "threshold", -62.0f }, { "release", 150.0f } } }),
+                fx(OD,   { { "drive", 0.0f }, { "tone", 80.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "model", 4.0f }, { "gain", 42.0f }, { "tight", 180.0f }, { "bass", 2.0f }, { "mid", -2.0f }, { "level", -14.0f } },
+                   { { { ON, 0.0f } }, { { "gain", 46.0f }, { "mid", 2.0f } }, { { "gain", 30.0f }, { "level", -12.0f } } }),
+                fx(CAB,  { { "model", 1.0f } }, { { { "level", 7.5f } } }),
+                fx(EQ,   { { "lowcut", 70.0f }, { "mid1Freq", 500.0f }, { "mid1Gain", -3.0f } }),
+                fx(MOD,  { { ON, 0.0f }, { "mode", 0.0f }, { "rate", 0.8f }, { "depth", 35.0f }, { "mix", 35.0f } }, { { { ON, 1.0f } } }),
+                fx(DLY,  { { ON, 0.0f }, { "mode", 2.0f }, { "time", 375.0f }, { "feedback", 30.0f }, { "mix", 18.0f } },
+                   { {}, { { ON, 1.0f } }, { { ON, 1.0f }, { "feedback", 50.0f }, { "mix", 30.0f } } }),
+                fx(REV,  { { "mode", 0.0f }, { "decay", 0.6f }, { "mix", 6.0f } },
+                   { { { "mode", 2.0f }, { "decay", 3.0f }, { "mix", 25.0f } }, {}, { { "mode", 2.0f }, { "decay", 6.0f }, { "mix", 40.0f } } }) },
+              { { "level", -4.0f } }, { { "level", 3.5f } }, { { { "level", -3.5f } }, { { "level", -3.0f } } },
+              {}, { "Chug", "Clean", "Lead", "Ambient" } },
+
+            // Doom (Mick Gordon) на сцену: 808 подключается вкладкой, лид и гудящий дрон
+            { "Doom Live Set", "Live Scenes",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 60.0f } }, { {}, {}, { { "threshold", -62.0f }, { "release", 150.0f } } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "gain", 42.0f }, { "tight", 160.0f }, { "bass", 2.0f }, { "mid", -5.0f }, { "treble", 2.0f },
+                           { "presence", 3.0f }, { "level", -14.0f } },
+                   { {}, { { "gain", 46.0f }, { "mid", 2.0f }, { "tight", 110.0f }, { "level", -15.0f } }, { { "gain", 48.0f } } }),
+                fx(CAB,  {}),
+                fx(EQ,   { { "lowcut", 60.0f }, { "lowFreq", 110.0f }, { "lowGain", 1.0f }, { "mid1Freq", 300.0f }, { "mid1Gain", -3.0f },
+                           { "mid2Freq", 1800.0f }, { "mid2Gain", 2.5f }, { "highcut", 8500.0f } }),
+                onB(fx(SUB, { { ON, 0.0f }, { "mode", 0.0f }, { "octave", -1.0f }, { "level", -8.0f }, { "drive", 40.0f }, { "tone", 110.0f },
+                              { "punch", 4.0f }, { "decay", 450.0f }, { "threshold", -52.0f } },
+                       { { { ON, 1.0f } }, {}, { { ON, 1.0f }, { "decay", 1200.0f }, { "level", -10.0f } } })),
+                onPost(fx(DLY, { { ON, 0.0f }, { "mode", 1.0f }, { "time", 420.0f }, { "feedback", 32.0f }, { "mix", 18.0f } },
+                              { {}, { { ON, 1.0f } } })),
+                onPost(fx(REV, { { ON, 0.0f }, { "mode", 2.0f }, { "decay", 3.0f }, { "mix", 16.0f } },
+                              { {}, { { ON, 1.0f } }, { { ON, 1.0f }, { "decay", 9.0f }, { "mix", 35.0f } } })) },
+              { { "level", -4.0f } }, { { "level", -2.0f } }, { { { "level", -3.5f } }, { { "level", -3.0f } } },
+              ySplit({}, {}, true),
+              { "Riff", "Riff + 808", "Lead", "Drone" } },
+
+            // Ню-метал песня: мягкий куплет, тяжёлый припев, бридж на кварту ниже, визг октавой
+            { "Nu-Metal Song", "Live Scenes",
+              { fx(GATE,  { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 50.0f } }),
+                fx(PITCH, { { ON, 0.0f }, { "shift", -5.0f }, { "mix", 100.0f }, { "tone", 6000.0f } },
+                    { {}, { { ON, 1.0f } }, { { ON, 1.0f }, { "shift", 12.0f }, { "mix", 60.0f } } }),
+                fx(DIST,  { { "model", 1.0f }, { "gain", 30.0f }, { "tight", 120.0f }, { "bass", 4.0f }, { "mid", -6.0f }, { "treble", 2.0f }, { "level", -12.0f } },
+                    { { { "gain", 44.0f }, { "level", -14.0f } }, { { "gain", 46.0f }, { "level", -14.5f } }, { { "gain", 44.0f }, { "mid", 0.0f }, { "level", -14.0f } } }),
+                fx(CAB,   {}),
+                fx(MOD,   { { "mode", 2.0f }, { "rate", 0.5f }, { "depth", 40.0f }, { "mix", 30.0f } }, { { { ON, 0.0f } }, { { ON, 0.0f } }, { { ON, 0.0f } } }),
+                fx(REV,   { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 10.0f } }) },
+              { { "level", -1.5f } }, { { "level", -3.0f } }, { { { "level", -2.5f } }, { { "level", -4.0f } } },
+              {}, { "Verse", "Chorus", "Bridge Drop", "Squeal" } },
+
+            // Поп-панк: плотный американский кранч, припев жирнее, короткий лид
+            { "Pop-Punk Power", "Live Scenes",
+              { fx(GATE, { { "threshold", -58.0f }, { "hold", 30.0f }, { "release", 60.0f } }),
+                fx(OD,   { { "drive", 4.0f }, { "tone", 65.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "model", 1.0f }, { "gain", 30.0f }, { "tight", 100.0f }, { "bass", 2.0f }, { "mid", 2.0f }, { "treble", 3.0f }, { "level", -11.0f } },
+                   { { { "gain", 36.0f }, { "level", -12.0f } }, { { "gain", 38.0f }, { "mid", 5.0f }, { "level", -12.5f } } }),
+                fx(CAB,  { { "model", 2.0f } }),
+                fx(DLY,  { { ON, 0.0f }, { "time", 300.0f }, { "feedback", 20.0f }, { "mix", 12.0f } }, { {}, { { ON, 1.0f } } }),
+                fx(REV,  { { "mode", 0.0f }, { "decay", 0.7f }, { "mix", 8.0f } }) },
+              { { "level", -3.0f } }, { { "level", -3.0f } }, { { { "level", -3.0f } } },
+              {}, { "Verse", "Chorus", "Lead" } },
+
+            // Чистый ритм под "акустику": блеск, тремоло и комната
+            { "Strummer", "Live Scenes",
+              { fx(COMP, { { "threshold", -30.0f }, { "ratio", 4.0f }, { "attack", 5.0f }, { "makeup", 8.0f } }),
+                fx(CAB,  { { "model", 4.0f }, { "level", 6.0f } }),
+                fx(EQ,   { { "lowcut", 100.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", -4.0f }, { "highFreq", 5000.0f }, { "highGain", 4.0f } },
+                   { { { "highGain", 7.0f }, { "highFreq", 7000.0f } } }),
+                fx(MOD,  { { ON, 0.0f }, { "mode", 3.0f }, { "rate", 5.0f }, { "depth", 50.0f }, { "mix", 100.0f } }, { {}, { { ON, 1.0f } } }),
+                fx(REV,  { { "mode", 0.0f }, { "decay", 0.9f }, { "mix", 12.0f } },
+                   { { { "mode", 1.0f }, { "decay", 1.8f }, { "mix", 18.0f } }, {}, { { "decay", 1.6f }, { "size", 80.0f }, { "mix", 28.0f } } }) },
+              { { "level", 4.0f } }, { { "level", 4.5f } }, { { { "level", 7.0f } }, { { "level", 4.5f } } },
+              {}, { "Strum", "Sparkle", "Tremolo", "Room" } },
+
+            // Арена 80-х: кранч, лид с хорусом и дилеем, чистый хорус и баллада
+            { "80s Arena", "Live Scenes",
+              { fx(GATE, { { "threshold", -60.0f }, { "release", 120.0f } }),
+                fx(COMP, { { "threshold", -26.0f }, { "ratio", 3.0f }, { "makeup", 4.0f } }),
+                fx(DIST, { { "model", 2.0f }, { "gain", 32.0f }, { "tight", 90.0f }, { "mid", 3.0f }, { "treble", 3.0f }, { "presence", 4.0f }, { "level", -11.0f } },
+                   { { { "gain", 40.0f }, { "mid", 5.0f }, { "level", -12.0f } }, { { ON, 0.0f } }, { { "gain", 26.0f }, { "level", -10.0f } } }),
+                fx(CAB,  { { "model", 2.0f } }, { {}, { { "level", 7.0f } } }),
+                fx(MOD,  { { ON, 0.0f }, { "mode", 0.0f }, { "rate", 0.9f }, { "depth", 50.0f }, { "mix", 40.0f } },
+                   { { { ON, 1.0f }, { "mix", 25.0f } }, { { ON, 1.0f } }, { { ON, 1.0f } } }),
+                fx(DLY,  { { ON, 0.0f }, { "mode", 2.0f }, { "time", 450.0f }, { "feedback", 35.0f }, { "mix", 20.0f } },
+                   { { { ON, 1.0f } }, { { ON, 1.0f }, { "mix", 15.0f } }, { { ON, 1.0f }, { "time", 600.0f }, { "mix", 28.0f } } }),
+                fx(REV,  { { "mode", 2.0f }, { "decay", 2.0f }, { "mix", 14.0f } }, { {}, {}, { { "decay", 4.5f }, { "mix", 30.0f } } }) },
+              { { "level", -4.0f } }, { { "level", -4.0f } }, { { { "level", 4.0f } }, { { "level", -2.5f } } },
+              {}, { "Rhythm", "Lead", "Clean Chorus", "Ballad" } },
+
+            // Фанк: автовау, чистый компрессор, фейзер и кранч
+            { "Funk Machine", "Live Scenes",
+              { fx(COMP, { { "threshold", -32.0f }, { "ratio", 6.0f }, { "attack", 3.0f }, { "release", 100.0f }, { "makeup", 9.0f } }),
+                fx(WAH,  { { "mode", 1.0f }, { "sens", -40.0f }, { "q", 7.0f } }, { { { ON, 0.0f } }, { { ON, 0.0f } }, { { "q", 5.0f } } }),
+                fx(OD,   { { ON, 0.0f }, { "drive", 16.0f }, { "tone", 60.0f }, { "level", -5.0f } }, { {}, {}, { { ON, 1.0f } } }),
+                fx(CAB,  { { "model", 4.0f }, { "level", 6.0f } }, { {}, {}, { { "level", 1.0f } } }),
+                fx(MOD,  { { ON, 0.0f }, { "mode", 2.0f }, { "rate", 0.6f }, { "depth", 60.0f }, { "feedback", 30.0f }, { "mix", 50.0f } },
+                   { {}, { { ON, 1.0f } } }),
+                fx(REV,  { { "mode", 0.0f }, { "decay", 0.7f }, { "mix", 10.0f } }) },
+              { { "level", 7.0f } }, { { "level", 4.5f } }, { { { "level", 7.0f } }, { { "level", 2.5f } } },
+              {}, { "Auto-Wah", "Clean", "Phaser", "Crunch" } },
+
+            // Нью-йоркская (параллельная) компрессия: сжатая копия подмешана к живой - атака и плотность
+            { "NY Compression", "Live Scenes",
+              { onB(fx(COMP, { { "threshold", -45.0f }, { "ratio", 10.0f }, { "attack", 1.0f }, { "release", 80.0f }, { "makeup", 18.0f } })),
+                onPost(fx(OD,  { { ON, 0.0f }, { "drive", 18.0f }, { "tone", 60.0f }, { "level", -6.0f } }, { { { ON, 1.0f } } })),
+                onPost(fx(CAB, { { "model", 3.0f }, { "level", 6.0f } }, { { { "level", 1.0f } } })),
+                onPost(fx(REV, { { "mode", 1.0f }, { "decay", 1.4f }, { "mix", 14.0f } })) },
+              { { "level", 2.0f } }, { { "level", -0.5f } }, {},
+              ySplit({ { "levelB", -8.0f } }),
+              { "Clean", "Crunch" } },
+
+            // Студийный дабл: копия на 18 мс в другой канал - "две гитары" из одной
+            { "Studio Double", "Live Scenes",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 40.0f }, { "release", 60.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "gain", 40.0f }, { "tight", 150.0f }, { "mid", -4.0f }, { "presence", 3.0f }, { "level", -14.0f } },
+                   { { { "gain", 46.0f }, { "mid", 1.0f }, { "level", -15.0f } } }),
+                fx(CAB,  {}),
+                onB(fx(DLY, { { "mode", 0.0f }, { "time", 18.0f }, { "feedback", 0.0f }, { "mix", 100.0f }, { "tone", 7000.0f }, { "lowcut", 80.0f } })),
+                onPost(fx(DLY, { { ON, 0.0f }, { "mode", 1.0f }, { "time", 420.0f }, { "feedback", 30.0f }, { "mix", 15.0f } }, { { { ON, 1.0f } } })) },
+              { { "level", -2.0f } }, { { "level", -1.5f } }, { { { "level", -3.0f } } },
+              ySplit({ { "levelA", -3.0f }, { "levelB", -3.0f }, { "panA", -100.0f }, { "panB", 100.0f } },
+                     { {}, { { "onB", 0.0f }, { "panA", 0.0f }, { "levelA", 0.0f } } }),
+              { "Double", "Lead", "Single" } },
+
+            // ===== Split Lab ===================================================
+            // v0.7: эксперименты с маршрутом - ветки, кроссовер, стерео и сцены как "ручка безумия"
+
+            // Ручка интенсивности: каждая сцена подмешивает больше хаоса и саба
+            { "Intensity Dial", "Split Lab",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 60.0f } }),
+                fx(DIST, { { "gain", 30.0f }, { "tight", 140.0f }, { "mid", -3.0f }, { "level", -12.0f } },
+                   { { { "gain", 38.0f }, { "level", -13.0f } }, { { "gain", 44.0f }, { "level", -14.0f } }, { { "gain", 50.0f }, { "level", -15.0f } } }),
+                fx(CAB,  {}),
+                onB(fx(CHAOS, { { "fuzz", 30.0f }, { "bits", 10.0f }, { "rate", 3.0f }, { "ring", 120.0f }, { "ringMix", 10.0f }, { "level", -22.0f } },
+                         { { { "bits", 8.0f }, { "ringMix", 25.0f } }, { { "bits", 6.0f }, { "rate", 8.0f }, { "ringMix", 45.0f } },
+                           { { "fuzz", 50.0f }, { "bits", 4.0f }, { "rate", 16.0f }, { "ring", 330.0f }, { "ringMix", 70.0f } } })),
+                onB(fx(SUB, { { ON, 0.0f }, { "mode", 2.0f }, { "octave", -1.0f }, { "level", -10.0f }, { "drive", 60.0f } },
+                       { {}, { { ON, 1.0f } }, { { ON, 1.0f }, { "octave", -2.0f }, { "level", -8.0f }, { "drive", 90.0f } } })),
+                onPost(fx(REV, { { "mode", 0.0f }, { "decay", 1.0f }, { "mix", 10.0f } })) },
+              { { "level", -3.0f } }, { { "level", -3.5f } }, { { { "level", -3.5f } }, { { "level", -2.0f } } },
+              ySplit({ { "levelB", -24.0f } }, { { { "levelB", -16.0f } }, { { "levelB", -10.0f } }, { { "levelB", -5.0f } } }, true),
+              { "1: Grit", "2: Burn", "3: Melt", "4: Annihilate" } },
+
+            // Левое и правое полушарие: фузз слева, чистая гармония с пинг-понгом справа. Сцены меняют их местами
+            { "Left Brain Right Brain", "Split Lab",
+              { fx(GATE, { { "threshold", -58.0f }, { "hold", 30.0f }, { "release", 100.0f } }),
+                onA(fx(DIST, { { "model", 3.0f }, { "gain", 46.0f }, { "tight", 60.0f }, { "bass", 4.0f }, { "level", -15.0f } })),
+                onA(fx(CAB,  { { "model", 2.0f } })),
+                onB(fx(HARM, { { "key", 4.0f }, { "scale", 1.0f }, { "voice1", 8.0f }, { "voice2", 10.0f }, { "mix", 60.0f } })),
+                onB(fx(CAB,  { { "model", 3.0f }, { "level", 6.0f } })),
+                onB(fx(DLY,  { { "mode", 2.0f }, { "time", 375.0f }, { "feedback", 45.0f }, { "mix", 35.0f } })) },
+              { { "level", 2.0f } }, { { "level", 2.0f } }, { { { "level", 1.5f } } },
+              ySplit({ { "panA", -80.0f }, { "panB", 80.0f }, { "levelA", -2.0f } },
+                     { { { "panA", 80.0f }, { "panB", -80.0f } }, { { "panA", 0.0f }, { "panB", 0.0f }, { "levelA", -4.0f }, { "levelB", -3.0f } } }),
+              { "Split Mind", "Swap", "Merge" } },
+
+            // Собор глитчей: сухой усилитель, а в ветке B заикание / глитч / заморозка тонет в зале
+            { "Glitch Cathedral", "Split Lab",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 60.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "gain", 40.0f }, { "tight", 150.0f }, { "mid", -4.0f }, { "level", -14.0f } }),
+                fx(CAB,  {}),
+                onB(fx(GLITCH, { { "mode", 0.0f }, { "bpm", 120.0f }, { "division", 4.0f }, { "chaos", 40.0f }, { "mix", 100.0f } },
+                          { { { "mode", 1.0f }, { "chaos", 70.0f } }, { { "mode", 2.0f }, { "fade", 1500.0f } },
+                            { { "mode", 1.0f }, { "chaos", 100.0f }, { "ramp", 60.0f }, { "division", 6.0f } } })),
+                onB(fx(REV, { { "mode", 2.0f }, { "decay", 6.0f }, { "mix", 100.0f }, { "lowcut", 250.0f } },
+                       { {}, { { "decay", 12.0f } } })) },
+              { { "level", -4.5f } }, { { "level", -3.5f } }, { { { "level", -4.5f } }, { { "level", -2.5f } } },
+              ySplit({ { "levelB", -8.0f } }, { {}, { { "levelB", -5.0f } }, { { "levelB", -2.0f }, { "levelA", -8.0f } } }),
+              { "Stutter", "Glitch", "Freeze", "Collapse" } },
+
+            // Стена шиммера: октава вверх уходит в 100% мокрый зал, сухая гитара остаётся чёткой
+            { "Shimmer Wall", "Split Lab",
+              { fx(COMP, { { "threshold", -28.0f }, { "ratio", 3.0f }, { "makeup", 5.0f } }),
+                fx(OD,   { { "drive", 10.0f }, { "tone", 55.0f }, { "level", -3.0f } }),
+                fx(CAB,  { { "model", 3.0f }, { "level", 5.0f } }),
+                onA(fx(REV,  { { "mode", 1.0f }, { "decay", 1.2f }, { "mix", 15.0f } })),
+                onB(fx(PITCH, { { "shift", 12.0f }, { "mix", 100.0f }, { "tone", 6000.0f } }, { {}, { { "shift", 24.0f }, { "tone", 8000.0f } } })),
+                onB(fx(REV,   { { "mode", 2.0f }, { "decay", 10.0f }, { "mix", 100.0f }, { "lowcut", 300.0f }, { "mod", 60.0f } },
+                         { {}, {}, { { "decay", 20.0f } } })) },
+              { { "level", 0.5f } }, { { "level", 0.5f } }, { { { "level", 0.5f } }, { { "level", 0.5f } } },
+              ySplit({ { "levelB", -10.0f } }, { { { "levelB", -6.0f } }, { { "levelB", -8.0f } }, { { "levelB", -3.0f }, { "levelA", -4.0f } } }),
+              { "Shimmer", "Octave Sky", "Two Octaves", "Frozen" } },
+
+            // Гитара-бас-синт: ниже 150 Гц - квадратный саб, выше - фузз. Третья сцена качает LFO-вау
+            { "Bass Synth Split", "Split Lab",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 50.0f } }),
+                onA(fx(WAH,  { { ON, 0.0f }, { "mode", 2.0f }, { "rate", 2.0f }, { "q", 9.0f } }, { {}, { { ON, 1.0f } } })),
+                onA(fx(DIST, { { "model", 3.0f }, { "gain", 50.0f }, { "tight", 200.0f }, { "level", -16.0f } })),
+                onA(fx(CAB,  { { "model", 1.0f } })),
+                onB(fx(SUB,  { { "mode", 1.0f }, { "octave", -1.0f }, { "level", -6.0f }, { "drive", 50.0f }, { "tone", 200.0f }, { "glide", 30.0f } },
+                        { { { "mode", 2.0f }, { "drive", 90.0f } }, { { "glide", 80.0f } } })) },
+              { { "level", 0.5f } }, { { "level", 1.0f } }, { { { "level", 1.0f } } },
+              RouteSpec { true, true, { { "mode", 1.0f }, { "freq", 150.0f } }, {} },
+              { "Synth Bass", "Fuzz Bass", "Wobble" } },
+
+            // Космическая станция: лента с модуляцией и флэнджер в мокрой ветке, чёрная дыра на 20 секунд
+            { "Space Station Echo", "Split Lab",
+              { fx(GATE, { { "threshold", -58.0f }, { "hold", 30.0f }, { "release", 100.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "gain", 36.0f }, { "tight", 130.0f }, { "level", -13.0f } }),
+                fx(CAB,  {}),
+                onB(fx(DLY, { { "mode", 1.0f }, { "time", 520.0f }, { "feedback", 60.0f }, { "mix", 100.0f }, { "mod", 40.0f } },
+                       { { { "feedback", 85.0f } }, { { "feedback", 70.0f }, { "time", 760.0f } } })),
+                onB(fx(MOD, { { "mode", 1.0f }, { "rate", 0.15f }, { "depth", 70.0f }, { "feedback", 40.0f }, { "mix", 50.0f } })),
+                onB(fx(REV, { { "mode", 2.0f }, { "decay", 5.0f }, { "mix", 60.0f } }, { {}, { { "decay", 20.0f }, { "mix", 100.0f } } })) },
+              { { "level", -4.0f } }, { { "level", -4.5f } }, { { { "level", -4.5f } } },
+              ySplit({ { "levelB", -9.0f } }, { { { "levelB", -6.0f } }, { { "levelB", -4.0f } } }),
+              { "Orbit", "Re-entry", "Black Hole" } },
+
+            // Две гитары в гармонии: ритм слева, справа - та же партия терцией, квинтой или октавой выше
+            { "Twin Harmony", "Split Lab",
+              { fx(GATE, { { "threshold", -60.0f }, { "hold", 30.0f }, { "release", 120.0f } }),
+                fx(OD,   { { "drive", 4.0f }, { "tone", 65.0f }, { "level", 0.0f } }),
+                onA(fx(DIST, { { "model", 0.0f }, { "gain", 42.0f }, { "tight", 130.0f }, { "mid", 0.0f }, { "level", -14.0f } })),
+                onA(fx(CAB,  { { "model", 1.0f } })),
+                onB(fx(HARM, { { ON, 0.0f }, { "key", 4.0f }, { "scale", 1.0f }, { "voice1", 6.0f }, { "mix", 100.0f } },
+                        { { { ON, 1.0f } }, { { ON, 1.0f }, { "voice1", 8.0f } }, { { ON, 1.0f }, { "voice1", 10.0f } } })),
+                onB(fx(DIST, { { "model", 2.0f }, { "gain", 40.0f }, { "tight", 110.0f }, { "mid", 3.0f }, { "level", -14.0f } })),
+                onB(fx(CAB,  { { "model", 2.0f } })),
+                onPost(fx(DLY, { { "mode", 1.0f }, { "time", 400.0f }, { "feedback", 25.0f }, { "mix", 14.0f } })),
+                onPost(fx(REV, { { "mode", 2.0f }, { "decay", 2.0f }, { "mix", 14.0f } })) },
+              { { "level", -3.0f } }, { { "level", -2.5f } }, { { { "level", -3.0f } }, { { "level", -3.0f } } },
+              ySplit({ { "levelA", -3.0f }, { "levelB", -3.0f }, { "panA", -70.0f }, { "panB", 70.0f } }),
+              { "Unison", "Thirds", "Fifths", "Octave" } },
+
+            // Призрак ротора: два тремоло с разной скоростью слева и справа - звук "крутится"
+            { "Rotary Ghost", "Split Lab",
+              { fx(COMP, { { "threshold", -28.0f }, { "ratio", 3.0f }, { "makeup", 5.0f } }),
+                fx(OD,   { { "drive", 12.0f }, { "tone", 50.0f }, { "level", -3.0f } }),
+                fx(CAB,  { { "model", 4.0f }, { "level", 5.0f } }),
+                onA(fx(MOD, { { "mode", 3.0f }, { "rate", 1.0f }, { "depth", 60.0f }, { "mix", 100.0f } },
+                       { { { "rate", 6.0f } }, { { ON, 0.0f } } })),
+                onB(fx(MOD, { { "mode", 3.0f }, { "rate", 1.3f }, { "depth", 60.0f }, { "mix", 100.0f } },
+                       { { { "rate", 6.7f } }, { { ON, 0.0f } } })),
+                onB(fx(MOD, { { "mode", 0.0f }, { "rate", 0.4f }, { "depth", 50.0f }, { "mix", 40.0f } })),
+                onPost(fx(REV, { { "mode", 0.0f }, { "decay", 1.2f }, { "size", 70.0f }, { "mix", 16.0f } })) },
+              { { "level", 4.5f } }, { { "level", 5.0f } }, { { { "level", 2.5f } } },
+              ySplit({ { "levelA", -3.0f }, { "levelB", -3.0f }, { "panA", -100.0f }, { "panB", 100.0f } }),
+              { "Slow", "Fast", "Stop" } },
+
+            // Песня кита: в мокрой ветке каждая нота ныряет на октаву вниз и тонет в зале
+            { "Whale Song", "Split Lab",
+              { fx(COMP, { { "threshold", -30.0f }, { "ratio", 3.0f }, { "makeup", 6.0f } }),
+                fx(CAB,  { { "model", 3.0f }, { "level", 6.0f } }),
+                onA(fx(REV,   { { "mode", 1.0f }, { "decay", 1.5f }, { "mix", 18.0f } })),
+                onB(fx(PITCH, { { "mode", 1.0f }, { "shift", -12.0f }, { "time", 900.0f }, { "sens", -50.0f }, { "mix", 100.0f }, { "tone", 3000.0f } },
+                         { { { "mode", 2.0f }, { "shift", 7.0f }, { "time", 600.0f } }, { { "shift", -24.0f }, { "time", 1800.0f } } })),
+                onB(fx(MOD,   { { "mode", 0.0f }, { "rate", 0.2f }, { "depth", 80.0f }, { "mix", 50.0f } })),
+                onB(fx(REV,   { { "mode", 2.0f }, { "decay", 8.0f }, { "mix", 100.0f }, { "damping", 2500.0f } }, { {}, { { "decay", 16.0f } } })) },
+              { { "level", 3.5f } }, { { "level", 3.5f } }, { { { "level", 3.5f } } },
+              ySplit({ { "levelB", -6.0f } }),
+              { "Deep", "Call", "Abyss" } },
+
+            // Сломанное радио: верх выше 1.2 кГц крошится в биты, низ - тёплый, всё через "телефон"
+            { "Radio Crossover", "Split Lab",
+              { fx(COMP, { { "threshold", -28.0f }, { "ratio", 4.0f }, { "makeup", 6.0f } }),
+                fx(OD,   { { "drive", 20.0f }, { "tone", 45.0f }, { "level", -6.0f } }),
+                onA(fx(CHAOS, { { "fuzz", 20.0f }, { "bits", 5.0f }, { "rate", 10.0f }, { "ring", 900.0f }, { "ringMix", 25.0f }, { "level", -10.0f } },
+                         { { { "bits", 3.0f }, { "rate", 20.0f } }, { { "bits", 3.0f }, { "ringMix", 60.0f } } })),
+                onB(fx(EQ,    { { "highcut", 3000.0f }, { "mid1Freq", 400.0f }, { "mid1Gain", 3.0f } })),
+                onPost(fx(CAB,    { { "model", 4.0f } })),
+                onPost(fx(EQ,     { { "lowcut", 300.0f }, { "highcut", 3500.0f }, { "mid1Freq", 1200.0f }, { "mid1Gain", 6.0f }, { "level", 3.0f } })),
+                onPost(fx(GLITCH, { { ON, 0.0f }, { "mode", 1.0f }, { "bpm", 120.0f }, { "division", 5.0f }, { "chaos", 80.0f }, { "mix", 100.0f } },
+                            { {}, { { ON, 1.0f } } })) },
+              { { "level", -3.5f } }, { { "level", -3.5f } }, { { { "level", -3.5f } } },
+              crossover(1200.0f),
+              { "AM", "Static", "Lost Signal" } },
+
+            // Землетрясение 808: две сабовые педали в Blend - октава и две октавы вниз, финал с фуззом
+            { "808 Earthquake", "Split Lab",
+              { fx(GATE, { { "threshold", -52.0f }, { "hold", 30.0f }, { "release", 50.0f } }),
+                fx(OD,   { { "drive", 3.0f }, { "tone", 70.0f }, { "level", 0.0f } }),
+                fx(DIST, { { "model", 4.0f }, { "gain", 44.0f }, { "tight", 200.0f }, { "level", -14.0f } }),
+                fx(CAB,  {}),
+                fx(EQ,   { { "lowcut", 90.0f }, { "mid2Freq", 2000.0f }, { "mid2Gain", 2.0f } }),
+                onB(fx(SUB,   { { "mode", 0.0f }, { "octave", -1.0f }, { "level", -10.0f }, { "punch", 6.0f }, { "decay", 500.0f }, { "threshold", -50.0f } },
+                         { {}, { { ON, 0.0f } } })),
+                onB(fx(SUB,   { { ON, 0.0f }, { "mode", 0.0f }, { "octave", -2.0f }, { "level", -12.0f }, { "punch", 9.0f }, { "decay", 900.0f }, { "threshold", -50.0f } },
+                         { { { ON, 1.0f } }, { { ON, 1.0f }, { "mode", 2.0f }, { "level", -10.0f } } })),
+                onB(fx(CHAOS, { { ON, 0.0f }, { "fuzz", 50.0f }, { "bits", 6.0f }, { "ringMix", 0.0f }, { "level", -26.0f } }, { {}, { { ON, 1.0f } } })) },
+              { { "level", -3.5f } }, { { "level", -3.0f } }, { { { "level", -3.5f } } },
+              ySplit({}, {}, true),
+              { "Rumble", "Quake", "Aftershock" } },
+
+            // Машина дронов: ветка B замораживает аккорд и растягивает его в бесконечный хор
+            { "Drone Machine", "Split Lab",
+              { fx(COMP, { { "threshold", -28.0f }, { "ratio", 3.0f }, { "makeup", 5.0f } }),
+                fx(OD,   { { "drive", 18.0f }, { "tone", 50.0f }, { "level", -5.0f } }, { {}, { { "drive", 30.0f }, { "level", -8.0f } } }),
+                fx(CAB,  { { "model", 3.0f }, { "level", 3.0f } }),
+                onB(fx(GLITCH, { { "mode", 2.0f }, { "fade", 2500.0f }, { "mix", 100.0f } }, { {}, { { "mode", 1.0f }, { "chaos", 80.0f }, { "fade", 400.0f } } })),
+                onB(fx(MOD,    { { "mode", 0.0f }, { "rate", 0.1f }, { "depth", 80.0f }, { "mix", 60.0f } })),
+                onB(fx(REV,    { { "mode", 2.0f }, { "decay", 15.0f }, { "mix", 100.0f }, { "lowcut", 200.0f } })) },
+              { { "level", -3.0f } }, { { "level", -2.5f } }, { { { "level", -4.0f } } },
+              ySplit({ { "levelB", -4.0f } }, { { { "levelB", 0.0f }, { "levelA", -6.0f } }, { { "levelB", -2.0f } } }),
+              { "Hold", "Swell", "Storm" } },
+
+            // Арпеджиатор: в ветке B LFO прыгает октавами, ping-pong раскидывает ноты по стерео
+            { "Arp Machine", "Split Lab",
+              { fx(GATE, { { "threshold", -60.0f }, { "hold", 30.0f }, { "release", 120.0f } }),
+                fx(COMP, { { "threshold", -28.0f }, { "ratio", 3.0f }, { "makeup", 5.0f } }),
+                fx(OD,   { { "drive", 14.0f }, { "tone", 55.0f }, { "level", -4.0f } }),
+                fx(CAB,  { { "model", 3.0f }, { "level", 4.0f } }),
+                onB(fx(PITCH, { { "shift", 0.0f }, { "mix", 100.0f }, { "tone", 7000.0f }, { "lfo", 3.0f }, { "lfoRate", 4.0f }, { "lfoDepth", 12.0f }, { "retrig", 1.0f } },
+                         { { { "lfo", 4.0f }, { "lfoRate", 2.0f }, { "lfoDepth", 24.0f } }, { { "lfo", 7.0f }, { "lfoRate", 8.0f }, { "lfoDepth", 7.0f } } })),
+                onB(fx(DLY,   { { "mode", 2.0f }, { "time", 250.0f }, { "feedback", 40.0f }, { "mix", 40.0f } })),
+                onPost(fx(REV, { { "mode", 2.0f }, { "decay", 2.5f }, { "mix", 18.0f } })) },
+              { { "level", -1.0f } }, { { "level", -0.5f } }, { { { "level", -0.5f } } },
+              ySplit({ { "levelB", -6.0f } }),
+              { "Octaves", "Rise", "Random" } },
+
+            // Дуэль вау: LFO-вау слева, автовау справа после одного перегруза
+            { "Dual Wah Duel", "Split Lab",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 80.0f } }),
+                fx(DIST, { { "model", 1.0f }, { "gain", 36.0f }, { "tight", 110.0f }, { "mid", 2.0f }, { "level", -12.0f } },
+                   { {}, { { "gain", 44.0f }, { "level", -13.5f } } }),
+                onA(fx(WAH, { { "mode", 2.0f }, { "rate", 0.8f }, { "q", 7.0f } }, { { { "rate", 2.0f } }, { { ON, 0.0f } } })),
+                onB(fx(WAH, { { "mode", 1.0f }, { "sens", -40.0f }, { "q", 8.0f } }, { { { "mode", 2.0f }, { "rate", 2.0f } } })),
+                onPost(fx(CAB, { { "model", 2.0f } })),
+                onPost(fx(DLY, { { "mode", 2.0f }, { "time", 330.0f }, { "feedback", 30.0f }, { "mix", 15.0f } })) },
+              { { "level", -0.5f } }, { { "level", 0.5f } }, { { { "level", -2.0f } } },
+              ySplit({ { "levelA", -3.0f }, { "levelB", -3.0f }, { "panA", -100.0f }, { "panB", 100.0f } },
+                     { {}, { { "panA", -30.0f }, { "panB", 30.0f } } }),
+              { "Duel", "Sync", "Solo" } },
+
+            // Дуэль частот: низ - doom-фузз, верх - октава вверх с флэнджером и пинг-понгом
+            { "Frequency Duel", "Split Lab",
+              { fx(GATE, { { "threshold", -55.0f }, { "hold", 30.0f }, { "release", 80.0f } }),
+                onB(fx(DIST,  { { "model", 3.0f }, { "gain", 50.0f }, { "tight", 40.0f }, { "bass", 4.0f }, { "level", -16.0f } })),
+                onB(fx(CAB,   { { "model", 2.0f } })),
+                onA(fx(PITCH, { { "shift", 12.0f }, { "mix", 60.0f }, { "tone", 6000.0f } }, { { { "mix", 30.0f } }, { { "lfo", 1.0f }, { "lfoRate", 0.5f }, { "lfoDepth", 12.0f } } })),
+                onA(fx(DIST,  { { "model", 0.0f }, { "gain", 30.0f }, { "tight", 300.0f }, { "level", -12.0f } })),
+                onA(fx(CAB,   { { "model", 1.0f } })),
+                onA(fx(MOD,   { { "mode", 1.0f }, { "rate", 0.3f }, { "depth", 60.0f }, { "feedback", 50.0f }, { "mix", 50.0f } })),
+                onA(fx(DLY,   { { "mode", 2.0f }, { "time", 375.0f }, { "feedback", 40.0f }, { "mix", 30.0f } })) },
+              { { "level", 1.5f } }, { { "level", 0.0f } }, { { { "level", 1.5f } } },
+              crossover(500.0f, {}, { { { "levelB", 3.0f }, { "levelA", -4.0f } }, {} }),
+              { "Split", "Low Focus", "Chaos" } },
 
             // ===== Showcase ====================================================
             // Витрина возможностей: модели усилителя, параллельная ветка, Pitch, Glitch, Chaos,
@@ -1948,6 +2502,55 @@ namespace
         auto effect = EffectRegistry::create(typeId);
         return effect != nullptr ? createSnapshotXml(*effect, a, b) : nullptr;
     }
+
+    // Состояние процессора для пресета v0.7: все параметры сцены 1 (PARAM, в единицах)
+    // и <SCENE index=k> со значениями каждой следующей сцены. Каждая сцена - со свежего экземпляра:
+    // отличия одной сцены не переходят в другую
+    std::unique_ptr<juce::XmlElement> createSceneParams(const std::function<std::unique_ptr<EffectBase>()>& make,
+                                                        const ParameterList& a, const ParameterList& second,
+                                                        const std::vector<ParameterList>& more, int sceneCount)
+    {
+        auto setAll = [](EffectBase& effect, const ParameterList& values)
+        {
+            for (const auto& [id, value] : values)
+                if (auto* parameter = effect.getValueTreeState().getParameter(id))
+                    parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+        };
+
+        auto base = make();
+
+        if (base == nullptr)
+            return nullptr;
+
+        setAll(*base, a);
+
+        auto params = std::make_unique<juce::XmlElement>("PARAMS");
+
+        for (auto* parameter : base->getParameters())
+        {
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter))
+            {
+                auto* param = params->createNewChildElement("PARAM");
+                param->setAttribute("id", ranged->getParameterID());
+                param->setAttribute("value", (double) ranged->convertFrom0to1(ranged->getValue()));
+            }
+        }
+
+        for (int scene = 1; scene < sceneCount; ++scene)
+        {
+            auto copy = make();
+            setAll(*copy, a);
+            setAll(*copy, sceneDiff(second, more, scene));
+
+            auto* xml = params->createNewChildElement("SCENE");
+            xml->setAttribute("index", scene);
+
+            for (const auto& [id, value] : copy->captureParameters())
+                xml->setAttribute(id, (double) value);
+        }
+
+        return params;
+    }
 }
 
 
@@ -2011,7 +2614,10 @@ namespace
             tags.add("ambient");
 
         if (hasSnapshots)
-            tags.add("A/B");
+        {
+            tags.add("scenes");
+            tags.add("A/B");   // поиск по старому слову
+        }
 
         return tags;
     }
@@ -2037,10 +2643,7 @@ namespace
 
     bool hasFactorySnapshots(const FactoryPreset& preset)
     {
-        for (const auto& spec : preset.chain)
-            if (! spec.snapshotB.empty())
-                return true;
-        return false;
+        return factorySceneCount(preset) > 1;
     }
 
     juce::StringArray parseTagList(const juce::String& text)
@@ -2363,7 +2966,7 @@ juce::StringArray PresetManager::validateFactoryPresets() const
         if (juce::String(preset.category).isEmpty())
             problems.add(name + ": no category");
 
-        int mainCount = 0, parallelCount = 0;
+        std::map<juce::String, int> laneCounts;
 
         for (const auto& spec : preset.chain)
         {
@@ -2376,22 +2979,56 @@ juce::StringArray PresetManager::validateFactoryPresets() const
                 continue;
             }
 
-            if (EffectRegistry::isParallelOnly(spec.typeId) && ! spec.parallel)
-                problems.add(where + ": parallel-only pedal in the main chain");
+            const juce::String lane = spec.lane != nullptr ? juce::String(spec.lane) : spec.parallel ? juce::String("b") : juce::String("main");
 
-            ++(spec.parallel ? parallelCount : mainCount);
+            if (lane != "main" && lane != "a" && lane != "b" && lane != "post")
+                problems.add(where + ": unknown lane '" + lane + "'");
+
+            if (spec.lane != nullptr && ! preset.route.split)
+                problems.add(where + ": lane without a split");
+
+            if (spec.lane != nullptr && spec.parallel)
+                problems.add(where + ": both lane and parallel");
+
+            if (EffectRegistry::isParallelOnly(spec.typeId) && lane != "a" && lane != "b")
+                problems.add(where + ": parallel-only pedal outside paths A / B");
+
+            ++laneCounts[lane];
             checkValues(where, *effect, spec.parameters);
-            checkValues(where + " (B)", *effect, spec.snapshotB);
+            checkValues(where + " (scene 2)", *effect, spec.snapshotB);
+
+            for (size_t i = 0; i < spec.moreScenes.size(); ++i)
+                checkValues(where + " (scene " + juce::String((int) i + 3) + ")", *effect, spec.moreScenes[i]);
         }
 
-        if (mainCount > AudioEngine::maxEffects || parallelCount > AudioEngine::maxEffects)
-            problems.add(name + ": too many pedals");
+        for (const auto& [lane, count] : laneCounts)
+            if (count > AudioEngine::maxEffects)
+                problems.add(name + ": too many pedals on " + lane);
+
+        if (preset.route.split)
+        {
+            SplitProcessor splitter;
+            MergeProcessor merger;
+            checkValues(name + " / split", splitter, preset.route.splitParams);
+            checkValues(name + " / merge", merger, preset.route.mergeParams);
+
+            for (const auto& diff : preset.route.mergeScenes)
+                checkValues(name + " / merge (scene)", merger, diff);
+        }
+        else if (! preset.route.mergeScenes.empty())
+            problems.add(name + ": merge scenes without a split");
+
+        if (preset.sceneNames.size() > (size_t) EffectBase::numScenes)
+            problems.add(name + ": too many scene names");
 
         if (! preset.masterB.empty() && preset.master.empty())
             problems.add(name + " / master: snapshot B without master settings");
 
         ParameterList masterValues = preset.master;
         masterValues.insert(masterValues.end(), preset.masterB.begin(), preset.masterB.end());
+
+        for (const auto& diff : preset.masterScenes)
+            masterValues.insert(masterValues.end(), diff.begin(), diff.end());
 
         for (const auto& [id, value] : masterValues)
         {
@@ -2560,12 +3197,84 @@ bool PresetManager::exportPreset(const Preset& preset, const juce::File& destina
 }
 
 //==============================================================================
+// Заводской пресет v0.7 сразу в текущем формате (createRackState): дорожки, маршрут, сцены, имена
+namespace
+{
+    std::unique_ptr<juce::XmlElement> createRouteFactoryXml(const FactoryPreset& factory)
+    {
+        const int sceneCount = factorySceneCount(factory);
+        static const std::vector<ParameterList> noScenes;
+
+        auto xml = std::make_unique<juce::XmlElement>("GuitarTXRack");
+        xml->setAttribute("version", 3);
+
+        for (const auto& spec : factory.chain)
+        {
+            auto* effect = xml->createNewChildElement("Effect");
+            effect->setAttribute("type", spec.typeId);
+
+            if (spec.lane != nullptr)
+                effect->setAttribute("lane", spec.lane);
+            else if (spec.parallel)
+                effect->setAttribute("lane", "b");
+
+            const juce::String typeId(spec.typeId);
+
+            if (auto params = createSceneParams([typeId] { return EffectRegistry::create(typeId); },
+                                                spec.parameters, spec.snapshotB, spec.moreScenes, sceneCount))
+                effect->addChildElement(params.release());
+        }
+
+        if (factory.route.split)
+        {
+            auto* route = xml->createNewChildElement("Route");
+            route->setAttribute("pathB", factory.route.blend ? "blend" : "serial");
+
+            const ParameterList none;
+            const auto& mergeScenes = factory.route.mergeScenes;
+            const ParameterList& mergeSecond = mergeScenes.empty() ? none : mergeScenes.front();
+            const std::vector<ParameterList> mergeMore(mergeScenes.size() > 1 ? mergeScenes.begin() + 1 : mergeScenes.end(),
+                                                       mergeScenes.end());
+
+            if (auto params = createSceneParams([] { return std::make_unique<SplitProcessor>(); },
+                                                factory.route.splitParams, none, noScenes, sceneCount))
+                route->createNewChildElement("Split")->addChildElement(params.release());
+
+            if (auto params = createSceneParams([] { return std::make_unique<MergeProcessor>(); },
+                                                factory.route.mergeParams, mergeSecond, mergeMore, sceneCount))
+                route->createNewChildElement("Merge")->addChildElement(params.release());
+        }
+
+        if (auto params = createSceneParams([] { return std::make_unique<MasterProcessor>(); },
+                                            factory.master, factory.masterB, factory.masterScenes, sceneCount))
+            xml->createNewChildElement("Master")->addChildElement(params.release());
+
+        if (! factory.sceneNames.empty())
+        {
+            auto* scenes = xml->createNewChildElement("Scenes");
+
+            for (size_t i = 0; i < factory.sceneNames.size(); ++i)
+            {
+                auto* scene = scenes->createNewChildElement("Scene");
+                scene->setAttribute("index", (int) i);
+                scene->setAttribute("name", factory.sceneNames[i]);
+            }
+        }
+
+        return xml;
+    }
+}
+
+//==============================================================================
 std::unique_ptr<juce::XmlElement> PresetManager::createFactoryXml(const juce::String& name) const
 {
     for (const auto& factory : getFactoryPresets())
     {
         if (name != factory.name)
             continue;
+
+        if (isRouteFactory(factory))
+            return createRouteFactoryXml(factory);
 
         auto xml = std::make_unique<juce::XmlElement>("GuitarTXRack");
         xml->setAttribute("version", 2);

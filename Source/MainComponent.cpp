@@ -48,14 +48,6 @@ MainComponent::MainComponent(bool asPlugin)
 
     tuner.onCloseRequested = [this] { setTunerVisible(false); };
 
-    hintLabel.setText("drag pedals and diamonds  |  + to add  |  right-click: options",
-                      juce::dontSendNotification);
-    hintLabel.setJustificationType(juce::Justification::centredRight);
-    hintLabel.setFont(juce::FontOptions(12.0f));
-
-    hintLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
-    addAndMakeVisible(hintLabel);
-
     // Строка статуса (текущее аудиоустройство) и загрузка процессора справа
     statusLabel.setFont(juce::FontOptions(13.0f));
     statusLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
@@ -72,8 +64,6 @@ MainComponent::MainComponent(bool asPlugin)
         // В плагине общий масштаб рабочего стола не трогаем: это окно хоста
         if (! pluginMode)
             applyInterfaceScale((float) ui->getDoubleAttribute("scale", 1.0));
-
-        RouteCanvas::setPickerAlphabetical(ui->getStringAttribute("pedalSort") == "az");
     }
 
     // Педалборд, gain'ы и текущий пресет
@@ -117,7 +107,6 @@ MainComponent::MainComponent(bool asPlugin)
 
     routeCanvas.onSelectionChanged  = [this](EffectBase* effect) { onRouteSelection(effect); };
     routeCanvas.onRackChanged       = [this] { saveStateIfChanged(); };
-    routeCanvas.onPickerSortChanged = [this] { saveUiSettings(); };
     routeCanvas.onPedalMidiMenu     = [this](EffectBase& effect, juce::Component& target) { showMidiMenu(effect, {}, target); };
 
     routeViewport.setViewedComponent(&routeCanvas, false);
@@ -125,14 +114,23 @@ MainComponent::MainComponent(bool asPlugin)
     routeViewport.setScrollBarThickness(8);
     addAndMakeVisible(routeViewport);
 
+    // "+" на схеме открывает библиотеку: место подсвечено, карточка добавляет педаль сюда
     routeCanvas.onAddRequested = [this](const RouteCanvas::Slot& slot)
     {
         if (! library.isVisible())
-            return false;
+            setLibraryVisible(true);
 
-        libraryTarget = slot;
-        library.setTargetText(routeCanvas.describeSlot(slot));
+        setLibraryTarget(slot);
         return true;
+    };
+
+    library.onSplitHere = [this]
+    {
+        if (libraryTarget.has_value() && routeCanvas.splitAt(*libraryTarget))
+        {
+            setLibraryTarget({});
+            saveStateIfChanged();
+        }
     };
 
     library.onAdd      = [this](const juce::String& typeId) { addFromLibrary(typeId); };
@@ -399,8 +397,8 @@ void MainComponent::updateMasterButton()
     masterButton.setToggleState(shown, juce::dontSendNotification);
 
     const float gr = audioEngine.getMaster().getGainReductionDb();
-    const auto text = gr < -0.1f ? "MASTER   GR " + juce::String(gr, 1) + " dB"
-                                 : juce::String("MASTER");
+    const auto text = gr < -0.1f ? "Master   GR " + juce::String(gr, 1) + " dB"
+                                 : juce::String("Master");
 
     if (masterButton.getButtonText() != text)
         masterButton.setButtonText(text);
@@ -1538,10 +1536,17 @@ void MainComponent::refreshRacks()
     routeCanvas.setSelectedEffect(all.empty() ? nullptr : all.front());
 }
 
+void MainComponent::setLibraryTarget(std::optional<RouteCanvas::Slot> slot)
+{
+    libraryTarget = slot;
+    routeCanvas.setTargetSlot(slot);
+    library.setTargetText(slot.has_value() ? routeCanvas.describeSlot(*slot) : juce::String(),
+                          slot.has_value() && routeCanvas.canSplitAt(*slot));
+}
+
 void MainComponent::setLibraryVisible(bool shouldBeVisible)
 {
-    libraryTarget.reset();
-    library.setTargetText({});
+    setLibraryTarget({});
     library.setVisible(shouldBeVisible);
     libraryButton.setToggleState(shouldBeVisible, juce::dontSendNotification);
 
@@ -1584,8 +1589,7 @@ void MainComponent::addFromLibrary(const juce::String& typeId)
         }
     }
 
-    libraryTarget.reset();
-    library.setTargetText({});
+    setLibraryTarget({});
 
     if (routeCanvas.addEffectAt(typeId, slot))
         saveStateIfChanged();
@@ -1919,7 +1923,6 @@ void MainComponent::saveUiSettings()
 {
     juce::XmlElement ui("GuitarTXUi");
     ui.setAttribute("scale", (double) interfaceScale);
-    ui.setAttribute("pedalSort", RouteCanvas::isPickerAlphabetical() ? "az" : "group");
     settings.saveXml("ui", &ui);
 }
 
@@ -2161,21 +2164,23 @@ void MainComponent::resized()
 
     area.removeFromTop(10);
 
-    // Вкладки сцен | подсказка | Library, Master справа
+    // Вкладки сцен | Library, Master справа
     auto mainTitle = area.removeFromTop(24);
-    const int libraryTop = mainTitle.getY();
     masterButton.setBounds(mainTitle.removeFromRight(170));
     mainTitle.removeFromRight(6);
     libraryButton.setBounds(mainTitle.removeFromRight(80));
     mainTitle.removeFromRight(10);
 
-    // Библиотека - справа поверх педалборда и панели параметров
-    if (library.isVisible())
-        library.setBounds(getWidth() - 20 - 330, libraryTop + 28, 330, statusRow.getY() - 8 - (libraryTop + 28));
     sceneTabs.setBounds(mainTitle.removeFromLeft(4 * 130));
-    mainTitle.removeFromLeft(10);
-    hintLabel.setBounds(mainTitle);
     area.removeFromTop(4);
+
+    // Библиотека - боковая панель справа: схема и параметры сужаются и не прячутся под ней
+    if (library.isVisible())
+    {
+        auto side = area.removeFromRight(320);
+        area.removeFromRight(8);
+        library.setBounds(side);
+    }
 
     // Схема маршрута: по высоте - два ряда педалей (ветки A и B), по ширине - с прокруткой
     routeViewport.setBounds(area.removeFromTop(2 * RouteCanvas::pedalHeight + 26));

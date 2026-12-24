@@ -665,15 +665,23 @@ static void testPresets()
         if (engine.hasScenes())
         {
             ++withSnapshots;
-            engine.selectScene(1);
-            CHECK(! presets.isModified(), "preset %s reports modified after switching to B", preset.name.toRawUTF8());
+            // Все сцены в "неудобном" порядке: 4 -> 2 -> 3 -> 1
+            for (int scene : { 3, 1, 2 })
+            {
+                engine.selectScene(scene);
+                CHECK(! presets.isModified(), "preset %s reports modified after switching to scene %d", preset.name.toRawUTF8(), scene + 1);
+            }
+
             engine.selectScene(0);
-            CHECK(! presets.isModified(), "preset %s reports modified after switching back to A", preset.name.toRawUTF8());
+            CHECK(! presets.isModified(), "preset %s reports modified after switching back to scene 1", preset.name.toRawUTF8());
+
+            if (preset.name == "Twin Harmony")
+                CHECK(engine.getSceneName(1) == "Thirds" && engine.isSplit(), "Twin Harmony: scene names / route not loaded");
         }
     }
 
     std::printf("Presets: %d factory presets loaded, %d with snapshot B\n", factory, withSnapshots);
-    CHECK(factory >= 120, "expected at least 120 factory presets, got %d", factory);
+    CHECK(factory >= 150, "expected at least 150 factory presets, got %d", factory);
 
     // Опечатки в заводских пресетах: неизвестные параметры, значения вне диапазона, повторы имён
     const auto problems = presets.validateFactoryPresets();
@@ -931,21 +939,49 @@ static void testRouteProcessors()
     std::printf("Route: Y sum %.3f, crossover flat within %.3f dB\n", yL, worst);
     CHECK(worst < 0.1f, "crossover sum is not flat: %.3f dB", worst);
 
-    // Crossover без ветки B (B muted): на 60 Гц почти весь сигнал, на 5 кГц почти ничего
-    const auto [lowA, lowAR]   = renderSine(60.0,   [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
-    const auto [highA, highAR] = renderSine(5000.0, [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "muteB", 1.0f); });
+    // Crossover без ветки B (B off): на 60 Гц почти весь сигнал, на 5 кГц почти ничего
+    const auto [lowA, lowAR]   = renderSine(60.0,   [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "onB", 0.0f); });
+    const auto [highA, highAR] = renderSine(5000.0, [](SplitProcessor& split, MergeProcessor& merge) { setParam(split, "mode", 1.0f); setParam(merge, "onB", 0.0f); });
     juce::ignoreUnused(lowAR, highAR);
     CHECK(lowA > 0.45f && highA < 0.01f, "crossover A: low %.3f, high %.4f", lowA, highA);
 
     // Уровень и панорама: A -6 dB, B mute; A в правый край
-    const auto [levelL, levelR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "levelA", -6.0f); setParam(merge, "muteB", 1.0f); });
-    const auto [panL, panR]     = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "panA", 100.0f); setParam(merge, "muteB", 1.0f); });
+    const auto [levelL, levelR] = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "levelA", -6.0f); setParam(merge, "onB", 0.0f); });
+    const auto [panL, panR]     = renderSine(440.0, [](SplitProcessor&, MergeProcessor& merge) { setParam(merge, "panA", 100.0f); setParam(merge, "onB", 0.0f); });
     std::printf("Route: A -6 dB -> %.3f / %.3f, A pan right -> %.3f / %.3f\n", levelL, levelR, panL, panR);
     CHECK(std::abs(levelL - 0.25f) < 0.005f && std::abs(levelR - 0.25f) < 0.005f, "merge level");
     CHECK(panL < 0.001f && std::abs(panR - 0.5f) < 0.005f, "merge pan");
 }
 
 // v0.7: операции маршрута в движке и сохранение
+// v0.7.0 -> v0.7.1: muteA / muteB в сохранённом Merge превращаются в onA / onB
+static void testMergeUpgrade()
+{
+    MergeProcessor merge;
+    auto state = merge.saveState();
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+    {
+        auto child = state.getChild(i);
+        const auto id = child.getProperty("id").toString();
+
+        if (id == "onA") { child.setProperty("id", "muteA", nullptr); child.setProperty("value", 0.0, nullptr); }
+        if (id == "onB") { child.setProperty("id", "muteB", nullptr); child.setProperty("value", 1.0, nullptr); }
+    }
+
+    juce::ValueTree scene("SCENE");
+    scene.setProperty("index", 1, nullptr);
+    scene.setProperty("muteA", 1.0, nullptr);
+    state.appendChild(scene, nullptr);
+
+    merge.loadState(state);
+    const bool liveOk = ! merge.isMuted(0) && merge.isMuted(1);
+    merge.selectScene(1);
+    const bool sceneOk = merge.isMuted(0);
+    CHECK(liveOk && sceneOk, "Merge mute -> on upgrade");
+    std::printf("Merge upgrade: live %s, scene 2 %s\n", liveOk ? "ok" : "FAIL", sceneOk ? "ok" : "FAIL");
+}
+
 static void testRouteEngine()
 {
     AudioEngine engine;
@@ -1094,7 +1130,8 @@ static void testPresetMigration()
 
         const auto legacy = presets.createFactoryXml(preset.name);
 
-        if (legacy == nullptr)
+        // Пресеты v0.7 создаются сразу в текущем формате - переводить нечего
+        if (legacy == nullptr || legacy->getIntAttribute("version", 1) >= 3)
             continue;
 
         bool parallel = false;
@@ -4091,7 +4128,7 @@ static void testPresetLoudness()
     AudioEngine engine;
     PresetManager presets(engine);
 
-    struct Row { juce::String name, category; double loudness, peak; };
+    struct Row { juce::String name, category; double loudness, peak; int scene = 0; };
     std::vector<Row> rows, rowsB;
 
     for (const auto& preset : presets.getPresets())
@@ -4107,13 +4144,16 @@ static void testPresetLoudness()
         CHECK(std::isfinite(loudness), "%s: loudness is not finite", preset.name.toRawUTF8());
         rows.push_back({ preset.name, preset.category, loudness, peak });
 
-        // Снапшот B: тот же вход, переключено на B
-        if (engine.hasScenes())
+        // Сцены 2-4: тот же вход, переключено на сцену
+        for (int scene = 1; scene < EffectBase::numScenes; ++scene)
         {
-            engine.selectScene(1);
+            if (! engine.sceneHasValues(scene))
+                continue;
+
+            engine.selectScene(scene);
             const auto rackB = engine.createRackState();
             const auto [loudnessB, peakB] = measureLoudness(renderRack(*rackB, input, sr, block), sr, 0.3);
-            rowsB.push_back({ preset.name, preset.category, loudnessB, peakB });
+            rowsB.push_back({ preset.name, preset.category, loudnessB, peakB, scene });
             engine.selectScene(0);
         }
     }
@@ -4136,12 +4176,13 @@ static void testPresetLoudness()
     {
         double a = 0.0;
         for (const auto& r : rows) if (r.name == row.name) a = r.loudness;
-        std::printf("LOUDB|%s|%s|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(), row.loudness, row.peak, row.loudness - a);
+        std::printf("LOUDB|%s|%s|%d|%.2f|%.2f|%+.2f\n", row.category.toRawUTF8(), row.name.toRawUTF8(), row.scene + 1,
+                    row.loudness, row.peak, row.loudness - a);
 
         // B может быть громче A (соло-буст), но не тише цели и не громче +2.5 дБ
         if (enforceLoudness)
             CHECK(row.loudness >= loudnessTarget - loudnessTolerance && row.loudness <= loudnessTarget + 2.5,
-                  "preset '%s' snapshot B loudness %.1f dB, allowed %.1f .. %.1f", row.name.toRawUTF8(), row.loudness,
+                  "preset '%s' scene %d loudness %.1f dB, allowed %.1f .. %.1f", row.name.toRawUTF8(), row.scene + 1, row.loudness,
                   loudnessTarget - loudnessTolerance, loudnessTarget + 2.5);
     }
 
@@ -4181,6 +4222,7 @@ int main()
     stage("testRouteProcessors");
     testRouteProcessors();
     stage("testRouteEngine");
+    testMergeUpgrade();
     testRouteEngine();
     stage("testScenes");
     testScenes();
